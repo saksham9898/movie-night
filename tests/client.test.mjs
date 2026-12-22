@@ -47,7 +47,7 @@ test('live drag, snap back, three swipe directions and seen-pass dialog',async()
  assert.equal(actions[2].seen,true);
 });
 
-test('private map, profile switching, automatic labels and rotation on a phone-sized canvas',()=>{
+test('private map, profile switching, on-tap labels and rotation on a phone-sized canvas',()=>{
  const get=mount(),cv=get('canvas');
  const names=['Alpha','Beta','Gamma','Delta'];
  let drawn=[],titles=[];
@@ -62,32 +62,43 @@ test('private map, profile switching, automatic labels and rotation on a phone-s
  globalThis.document={createElement:node};
  globalThis.cancelAnimationFrame=()=>{};
  const map=tasteMap(get('maps'));
- const dots=names.map((name,i)=>({name,group:0,near:[],pos:[.35*(i%2?1:-1),.32*(i<2?1:-1),i*.06]}));
+ const dots=names.map((name,i)=>({name,group:0,near:[[1,2],[0],[0],[2]][i],pos:[.35*(i%2?1:-1),.32*(i<2?1:-1),i*.06]}));
  const snapshot={round:1,dots,names:['Sci-fi'],mine:[1,-1,0,1]};
  map([snapshot],false);
  assert(get('#friends').hidden);
- assert(titles.length>=2);
- assert.equal(get('#fs-film').textContent,'Alpha');
+ assert.deepEqual(titles,[]);
+ assert(get('.pick').hidden);
+ const points=drawn.slice();
+ for(const [clientX,clientY] of points)cv.onpointermove({clientX,clientY,isPrimary:true,pointerType:'mouse'});
+ assert.deepEqual(titles,[]);
  const tap=([clientX,clientY])=>{
    const event={button:0,isPrimary:true,clientX,clientY,pointerType:'touch'};
    cv.onpointerdown(event);cv.onpointerup(event);
  };
- const label=titles.find(([name])=>name!=='Alpha');
+ tap(points[0]);
+ assert(!get('.pick').hidden);
+ const key=key=>cv.onkeydown({key,preventDefault(){}});
+ key('Home');
+ assert.equal(get('#fs-film').textContent,'Alpha');
+ assert.deepEqual(titles.map(t=>t[0]),['Alpha','Beta','Gamma']);
+ assert.match(get('.scales').textContent,/Beta, Gamma/);
+ const label=titles.find(([name])=>name==='Beta');
  tap(label.slice(1));
  assert.equal(get('#fs-film').textContent,label[0]);
- const key=key=>cv.onkeydown({key,preventDefault(){}});
+ assert.deepEqual(titles.map(t=>t[0]),['Beta','Alpha']);
  key('Home');key('ArrowRight');
  assert.equal(get('#fs-film').textContent,'Beta');
  assert.equal(get('#fs-vote').textContent,'You · Pass');
  key('End');
  assert.equal(get('#fs-film').textContent,'Gamma');
  key('Home');
- // The selected dot is drawn last. In on-tap mode, pick a different, unlabelled dot.
- get('#fs-mode').onchange({target:{value:'On tap'}});
- tap(drawn[0]);
- assert.notEqual(get('#fs-film').textContent,'Alpha');
+ tap([2,2]);
+ assert.deepEqual(titles,[]);
+ assert.equal(get('#fs-film').textContent,'');
+ assert.equal(get('.scales').textContent,'');
+ key('ArrowRight');
  const selected=get('#fs-film').textContent;
- get('#fs-mode').onchange({target:{value:'Auto'}});
+ assert.equal(selected,'Alpha');
  assert.equal(get('#fs-people').children.length,1);
  map([{...snapshot,friends:[{name:'Friend',interest:[-1]}],group:[0]}],false);
  assert(!get('#friends').hidden);
@@ -96,9 +107,28 @@ test('private map, profile switching, automatic labels and rotation on a phone-s
  assert.deepEqual(drawn,before);
  assert.equal(get('#fs-film').textContent,selected);
  assert.equal(get('#fs-vote').textContent,'Low interest');
- get('#fs-mode').onchange({target:{value:'On tap'}});
- assert.equal(titles.length,1);
+ assert.deepEqual(titles.map(t=>t[0]),['Alpha','Beta','Gamma']);
  const e={button:0,isPrimary:true,clientX:90,clientY:60};
  cv.onpointerdown(e);cv.onpointermove({...e,clientX:190});cv.onpointerup({...e,clientX:190});
  assert.notDeepEqual(drawn,before);
+ assert.deepEqual(titles.map(t=>t[0]),['Alpha','Beta','Gamma']);
+ key('Escape');
+ assert.deepEqual(titles,[]);
+ cv.onpointerdown(e);cv.onpointermove({...e,clientX:110});cv.onpointerup(e);
+ assert.deepEqual(titles,[]);
+ const long=['Eternal Sunshine of the Spotless Mind','Everything Everywhere All at Once','What We Do in the Shadows','The Banshees of Inisherin'];
+ const dense=Array.from({length:60},(_,i)=>({
+  name:long[i]||'Film '+i,group:0,near:i===0?[1,2,3]:[],pos:[.01*(i%6),.01*(i%10),0]
+ }));
+ map([{...snapshot,round:3,dots:dense,mine:dense.map(()=>1)}],true);
+ assert.deepEqual(titles,[]);
+ tap(drawn[0]);
+ assert.deepEqual(titles.map(t=>t[0]),long);
+ for(const [i,[title,x,y]] of titles.entries()){
+   const half=3*title.length+6;
+   assert(x>=half&&x+half<=320&&y>=10&&y<=330);
+   for(const [other,u,v] of titles.slice(0,i))assert(Math.abs(v-y)>=21||Math.abs(u-x)>=half+3*other.length+6);
+ }
+ get('#fs-fit').onclick();
+ assert.deepEqual(titles,[]);
 });

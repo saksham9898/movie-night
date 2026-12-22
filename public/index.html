@@ -47,15 +47,13 @@
    <div class="tt"><h2 id="mapName">Your taste map</h2><small id="roundLabel"></small></div>
    <div class="bar"><select id="history" aria-label="Results by round"></select></div>
    <div class="bar" id="friends"><div id="fs-people" aria-label="Choose profile"></div></div>
-   <div class="bar"><small id="access"></small>
-   <label>Titles<select id="fs-mode" aria-label="Movie titles"><option>Auto</option><option>On tap</option></select></label>
-  </div>
+   <div class="bar"><small id="access"></small></div>
   <div class="space">
-   <canvas tabindex="0" role="slider" aria-label="Taste map, films in alphabetical order" aria-valuemin="1" aria-valuenow="1" aria-valuemax="1"></canvas>
-   <div class="toolrow"><small>Drag to rotate · Tap a film</small><div><button id="fs-sub" aria-label="Zoom out">−</button><button id="fs-plus" aria-label="Zoom in">+</button><button id="fs-fit">Reset</button></div></div>
+   <canvas tabindex="0" role="slider" aria-label="Taste map, films in alphabetical order" aria-valuemin="0" aria-valuenow="0" aria-valuemax="1"></canvas>
+   <div class="toolrow"><small>Drag to rotate · Tap a dot</small><div><button id="fs-sub" aria-label="Zoom out">−</button><button id="fs-plus" aria-label="Zoom in">+</button><button id="fs-fit">Reset</button></div></div>
   </div>
   <div class="legend"></div>
-  <div class="pick"><h3 id="fs-film"></h3><span id="fs-vote"></span></div>
+  <div class="pick" hidden><h3 id="fs-film"></h3><span id="fs-vote"></span></div>
   <div id="fs-summary" aria-live="polite"></div>
   <div class="scales" aria-live="polite"></div>
    <button id="backHost">Host controls</button>

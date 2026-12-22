@@ -89,7 +89,6 @@
 #screening-room #fs-people button{padding:6px 7px;min-width:44px;font-size:12px}
 #screening-room #roundLabel{white-space:nowrap}
 #screening-room #mapName{font-size:30px}
-#screening-room #access{max-width:57%}
 @container(max-width:365px){
  #screening-room #mapName{font-size:26px}
  #screening-room #fs-people button{min-width:28%}
