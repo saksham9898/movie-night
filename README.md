@@ -2,7 +2,7 @@
 
 One trip, 2–12 signed-in players, three rounds of 20 films. The site owner opens nominations and controls round starts, pauses and the reveal. Players can suggest any number of titles or skip nominations. Up to four slots per round rotate through suggestions. The rest use familiar films. Swipe left for Pass, right for Yes, or tap Fine by me. All three choices also work by tap. Vertical scrolling never submits a vote.
 
-After 60 votes per person the host reveals five discoveries together. The first card highlights the top match. The others favor genre variety. Tap any card for cast, director, synopsis and a private explanation. Everyone can append five more films to the shared list. A player can veto one title per trip and the host can move any film to Watched together. The group chooses in person.
+After 60 votes per person the host reveals five recommendations together, from hidden gems to popular favourites. The group decides whether a film is new to enough people. The first card highlights the top match. The others favor genre variety. Tap any card for cast, director, synopsis and a private explanation. Everyone can append five more films to the shared list. A player can veto one title per trip and the host can move any film to Watched together. The group chooses in person.
 
 The ranking excludes all ballot films and every recommendation previously shown during the current reveal. Games already in the reveal stage keep their remaining picks in order and draw extras only from their existing reserve.
 

@@ -1,6 +1,6 @@
 import {readFileSync,writeFileSync,mkdirSync,readdirSync} from 'node:fs';
 import {clusterFilms} from '../src/taste.mjs';
-import {makeEngine,fold} from '../src/engine.mjs';
+import {makeEngine,fold,finalists} from '../src/engine.mjs';
 const read=path=>readFileSync(path,'utf8');
 function rows(path){
   const [first,...data]=read(path).trimEnd().split(/\r?\n/);
@@ -21,17 +21,16 @@ for(const film of films){
 }
 const chunks=readdirSync('model').filter(f=>f.endsWith('.jsonl')).sort().map(f=>read('model/'+f).trimEnd());
 const catalog=chunks.flatMap(chunk=>chunk.split('\n').map(line=>JSON.parse(line)));
-const keys=[],seeds=[],gems=[];
+const keys=[],seeds=[],finals=finalists(catalog);
 for(const [i,row] of catalog.entries()){
   const [title,year,imdb,language]=row;
   if(i<films.length&&films[i].imdb!==imdb)throw Error('Legacy index mismatch '+i);
   keys.push(language?fold(title)+'|'+fold(row[15])+'|'+fold(title+year):'');
   if(row[12]==='seed')seeds.push(i);
-  if(row[12]==='gem')gems.push(i);
 }
 const data='const chunks='+JSON.stringify(chunks)+';\n'+
   'const lines=[]; function readRow(i){const n=Math.floor(i/2000);return JSON.parse((lines[n]??=chunks[n].split("\\n"))[i%2000])}\n'+
-  'const engine=makeEngine('+[films,keys.join('\n'),seeds,gems].map((x,i)=>JSON.stringify(x)+(i===1?'.split("\\n")':'')).join(',')+',readRow);';
+  'const engine=makeEngine('+[films,keys.join('\n'),seeds,finals].map((x,i)=>JSON.stringify(x)+(i===1?'.split("\\n")':'')).join(',')+',readRow);';
 const game=read('src/game.mjs');
 const assets={};
 for(const file of readdirSync('public')){

@@ -1,11 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
-import {fold,makeEngine} from '../src/engine.mjs';
+import {fold,makeEngine,finalists} from '../src/engine.mjs';
 const rows=readdirSync('model').filter(x=>x.endsWith('.jsonl')).sort()
   .flatMap(x=>readFileSync('model/'+x,'utf8').trimEnd().split('\n').map(line=>JSON.parse(line)));
 const ids=role=>rows.flatMap((r,i)=>r[12]===role?[i]:[]);
-const engine=makeEngine([],rows.map(r=>fold(r[0])+'|'),ids('seed'),ids('gem'),i=>rows[i]);
+const engine=makeEngine([],rows.map(r=>fold(r[0])+'|'),ids('seed'),finalists(rows),i=>rows[i]);
 test('stable catalog IDs, supported languages, vectors and bounded 3D dots',()=>{
  assert.equal(new Set(rows.map(r=>r[2])).size,rows.length);
  assert.equal(new Set(rows.map(r=>r[0])).size,rows.length);
@@ -34,7 +34,7 @@ function simulate(genre){
  for(const p of s.players)for(const v of Object.values(p.votes))v.seen=v.value===1;
  assert.deepEqual(picks,engine.select(s,true));
  assert.equal(new Set([...picks,...s.rounds.flat()]).size,60+picks.length);
- assert(picks.every(i=>rows[i][12]==='gem'));
+ assert(picks.every(i=>rows[i][12]&&rows[i][9]>=666));
  assert(picks.slice(0,5).filter(i=>rows[i][3]==='en').length>=4);
  return {s,picks};
 }
@@ -57,4 +57,19 @@ test('weaker sequels stay close to the original in rating taste',()=>{
    assert(taste(a,b)>.3,a+' / '+b+' '+taste(a,b));
  const hangover=find('The Hangover');
  assert(engine.similarity(hangover,find('The Hangover Part II'))>engine.similarity(hangover,find('The Terminal')));
+});
+test('co-directors match in any order and are named in the explanation',()=>{
+ const find=title=>rows.findIndex(r=>r[0]===title);
+ const a=find('Uncut Gems'),b=find('Heaven Knows What');
+ assert.notEqual(rows[a][6],rows[b][6]);
+ const reason=engine.reason({rounds:[[a]]},{votes:{[a]:{value:1}}},b);
+ assert.equal(reason,'You liked Uncut Gems. Both films were directed by Benny Safdie and Josh Safdie.');
+});
+test('great films can be revealed at any level of fame, unless they were on the ballot',()=>{
+ const find=title=>rows.findIndex(r=>r[0]===title);
+ const pool=new Set(finalists(rows));
+ for(const title of ['Good Time','The Apartment','The Elephant Man','Arrival','Song of the Sea','A Clockwork Orange','Shame'])assert(pool.has(find(title)),title);
+ const {s,picks}=simulate('sci-fi');
+ assert(picks.some(i=>rows[i][12]!=='gem'));
+ assert(picks.every(i=>!s.rounds.flat().includes(i)));
 });

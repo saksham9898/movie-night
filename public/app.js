@@ -121,7 +121,7 @@ function nominations(s){
  screen.innerHTML=`<div class="eyebrow">${s.joined} of ${s.people} joined</div><h1>Movie night</h1>
   <p>${s.names.map(esc).join(' · ')}</p>
   ${s.host?'<button id="invite" class="wide">Copy invitation link</button>':''}
-  <p>Rate 60 familiar films over three rounds. We’ll use your votes to find five hidden gems outside the ballot.</p>
+  <p>Rate 60 familiar films over three rounds. We’ll use your votes to find five more films for the group, from hidden gems to big favourites.</p>
   <div class="panel"><label for="films">Suggest a film <small>· Optional</small></label>
     <input id="films" type="search" autocomplete="off" placeholder="Search 20,000 films by title">
     <div id="hits" aria-live="polite"></div>

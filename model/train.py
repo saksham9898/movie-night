@@ -87,7 +87,7 @@ def credits():
     ids = set(pd.read_pickle(root/'meta.pkl').id)
     parts = []
     for df in pd.read_csv(zipfile.ZipFile(root/'av.zip').open('TMDB_all_movies.csv'),chunksize=12000,keep_default_na=False,
-                          usecols=['id','cast','director','original_title','certification_us']):
+                          usecols=['id','cast','director','original_title']):
         parts.append(df[df.id.isin(ids)])
     df = pd.concat(parts).drop_duplicates('id').set_index('id')
     print("Credits",len(df))
@@ -155,11 +155,13 @@ def export():
         quality = (f.vote_average*n + 6.25*prior)/(n+prior)
         fame = np.clip(np.log(max(1,n)/(8 if hi else 50))/np.log(45 if hi else 250),0,1)
         role = ''
-        if f.director and f.cast and f.certification_us!='NC-17':
+        if f.director and f.cast:
             if n>=(120 if hi else 5100) and quality>=6.2:
                 role = 'seed'
             elif ((13<=n<=85 and counts[i]<600) if hi else (80<=n<=1300 and counts[i]<9000)) and quality>=6.66:
                 role = 'gem'
+            elif n>=(13 if hi else 80) and quality>=6.66:
+                role = 'popular'
         genres = f.genres.lower().replace('science fiction','sci-fi').replace(', ',' ')
         encoded = encode(np.r_[ratings[i], plot[i]])
         summary = ' '.join(f.overview.split())

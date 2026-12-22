@@ -2,7 +2,13 @@
 export function fold(s){
   return s.normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g,'').replace(/[^\p{L}\p{N}\p{M}]/gu,'');
 }
-export function makeEngine(legacy,lookup,seeds,gems,read){
+// Well-reviewed films at any level of fame can be revealed. The group decides in
+// person whether a popular pick is new to enough people.
+export function finalists(rows){
+  // Require enough ratings in each language to trust the match.
+  return rows.flatMap((r,i)=>r[12]&&r[9]>=666&&r[11]>=(r[3]==='en'?200:6)?[i]:[]);
+}
+export function makeEngine(legacy,lookup,seeds,finals,read){
   const cache=new Map(), clamp=x=>Math.max(0,Math.min(1,x));
   function movie(i){
     if(cache.has(i))return cache.get(i);
@@ -13,7 +19,8 @@ export function makeEngine(legacy,lookup,seeds,gems,read){
       return x*Math.abs(x)/784;
     });
     const row={info,pos,role,vec,quality:clamp((q-660)/110),fame:pop/100,
-      ratings:n,support:n/(n+120),tags:info.genres.split(' '),key:fold(title.replace(/ \(\d{4}\)$/,''))};
+      ratings:n,support:n/(n+120),tags:info.genres.split(' '),
+      directors:(info.director||'').split(', ').filter(Boolean),key:fold(title.replace(/ \(\d{4}\)$/,''))};
     if(cache.size>=3600)cache.delete(cache.keys().next().value);
     cache.set(i,row);
     return row;
@@ -36,13 +43,15 @@ export function makeEngine(legacy,lookup,seeds,gems,read){
     const key=fold(title)+'|';
     return lookup.findIndex((x,i)=>x.startsWith(key)&&movie(i).info.title===title);
   }
+  // Credits list co-directors in no fixed order.
+  const sharedDirectors=(a,b)=>a.directors.filter(d=>b.directors.includes(d));
   function compare(a,b){
     let ratings=0,story=0,common=0;
     for(let j=0;j<32;j++)ratings+=a.vec[j]*b.vec[j];
     for(let j=32;j<72;j++)story+=a.vec[j]*b.vec[j];
     for(const t of a.tags)if(b.tags.includes(t))common++;
     const genres=common/Math.sqrt(a.tags.length*b.tags.length);
-    const director=a.info.director&&a.info.director===b.info.director?1:0;
+    const director=sharedDirectors(a,b).length?1:0;
     // Transfer unreliable MovieLens weight to plot and genre evidence.
     const w=.45*Math.sqrt(a.support*b.support);
     return clamp(w*ratings+(.715-.7*w)*story+(.245-.3*w)*genres+.04*director);
@@ -95,6 +104,11 @@ export function makeEngine(legacy,lookup,seeds,gems,read){
     }
     return .68*sum/ballots.length+.32*low;
   }
+  // Screen out serial installments and filmed shows from the final list.
+  const serial=/\b(part|chapter|episode)\s+(\d+|[ivx]+)\b| (II|III|IV|[2-9])$|doctor who:|whole bloody affair|primal: tales|mission: impossible|scooby|barbie:|\b(II|III|IV):/i;
+  const standalone=/^(Big Hero 6|District 9|Super 8|The Trial of the Chicago 7)$/;
+  const show=/stadium tour|live at|concert|bo burnham|louis c\.k\.|bill burr|dave chappelle|john mulaney|hannah gadsby|george carlin|eddie izzard|biswa kalyan|metallica/i;
+  const screened=title=>show.test(title)||(serial.test(title)&&!standalone.test(title));
   function select(s,final=false,{exclude=[],context=[],count=5}={}){
     const used=s.rounds.flat(),history=used.map(movie);
     const ballots=s.players.map(p=>used.map(i=>p.votes[i]));
@@ -116,16 +130,13 @@ export function makeEngine(legacy,lookup,seeds,gems,read){
     }
     const excluded=new Set(history.concat(chosen.map(movie),exclude.map(movie)).map(m=>m.key));
     const pool=[];
-    for(const i of final?gems:seeds){
+    for(const i of final?finals:seeds){
       const m=movie(i);
       if(excluded.has(m.key))continue;
-      // Screen out thinly rated releases, serial installments and filmed shows.
-      if(final&&m.info.language==='en'&&m.ratings<200)continue;
-      if(final&&m.info.language==='hi'&&m.ratings<6)continue;
-      if(final&&/(\b(part|chapter|episode)\s+(\d+|[ivx]+)\b| (II|III|IV|[2-9])$|stadium tour|doctor who:|whole bloody affair|primal: tales|live at|bo burnham|mission: impossible|scooby|barbie:|concert|\b(II|III|IV):)/i.test(m.info.title))continue;
+      if(final&&screened(m.info.title))continue;
       const fit=score(m,history,ballots);
       const trust=Math.min(1,m.ratings/(m.info.language==='en'?1000:20));
-      const value=final ? .65*fit+.22*m.quality+.08*trust-.13*m.fame : .30*fit+.20*m.quality+.42*m.fame;
+      const value=final ? .65*fit+.22*m.quality+.08*trust : .30*fit+.20*m.quality+.42*m.fame;
       pool.push({i,m,value,overlap:0});
     }
     let added=0;
@@ -168,8 +179,9 @@ export function makeEngine(legacy,lookup,seeds,gems,read){
     for(const {j} of close){
       const source=movie(j);
       const genre=source.tags.find(tag=>target.tags.includes(tag));
-      if(source.info.director&&target.info.director===source.info.director)
-        return 'You liked '+source.info.title+'. Both films were directed by '+source.info.director+'.';
+      const directors=sharedDirectors(source,target);
+      if(directors.length)
+        return 'You liked '+source.info.title+'. Both films were directed by '+directors.join(' and ')+'.';
       if(genre)return 'You liked '+source.info.title+'. Both films are tagged '+genre+'.';
     }
     return close.length?'Your closest match among the films you liked is '+movie(close[0].j).info.title+'.':'';
