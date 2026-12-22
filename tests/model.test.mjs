@@ -47,3 +47,14 @@ test('contrasting votes adapt later rounds and yield different out-of-ballot pic
    assert(scenario.picks.slice(0,5).some(i=>engine.movie(i).tags.includes(genre)));
  }
 });
+test('weaker sequels stay close to the original in rating taste',()=>{
+ const find=title=>rows.findIndex(r=>r[0]===title);
+ const taste=(a,b)=>{
+   const [x,y]=[a,b].map(t=>engine.movie(find(t)).vec.slice(0,32));
+   return x.reduce((sum,v,k)=>sum+v*y[k],0);
+ };
+ for(const [a,b] of [['Jaws','Jaws 2'],['Ghostbusters','Ghostbusters II'],['Rocky','Rocky III'],['The Hangover','The Hangover Part II']])
+   assert(taste(a,b)>.3,a+' / '+b+' '+taste(a,b));
+ const hangover=find('The Hangover');
+ assert(engine.similarity(hangover,find('The Hangover Part II'))>engine.similarity(hangover,find('The Terminal')));
+});

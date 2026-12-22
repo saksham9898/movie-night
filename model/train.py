@@ -3,16 +3,58 @@ from pathlib import Path
 import sys, json, re, zipfile
 import numpy as np
 import pandas as pd
-from scipy.sparse import csr_matrix
+from scipy.sparse import csr_matrix, diags
 from sklearn.utils.extmath import randomized_svd
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.preprocessing import normalize
 
 root = Path(sys.argv[1])
 ml = root / 'ml-32m'
-def factors(A, dim):
+def factors(A, dim, power=.5):
     u, s, _ = randomized_svd(A, n_components=dim, n_iter=5, random_state=73)
-    return normalize(u * np.sqrt(s))
+    return normalize(u * s**power)
+
+def rating_factors(u, i, r, count):
+    """Describe who a film appeals to, separately from how good it is."""
+    means = np.bincount(u,r)/np.maximum(1,np.bincount(u))
+    A = csr_matrix((r-means[u].astype('float32'),(i,u)),shape=(count,max(u)+1))
+    n = np.diff(A.indptr)
+    # Without this, a weaker sequel looks like the opposite of its original.
+    offset = np.asarray(A.sum(axis=1)).ravel()/(n+25)
+    A.data -= np.repeat(offset,n).astype('float32')
+    # Keep thinly rated films from steering the shared factors.
+    energy = np.asarray(A.multiply(A).sum(axis=1)).ravel()
+    A = csr_matrix(diags(1/np.sqrt(energy+1000)) @ A)
+    print('Factoring',A.shape,A.nnz,flush=True)
+    return n, factors(A,32,power=1)
+
+def read_ratings(index):
+    links = pd.read_csv(ml/'links.csv')
+    items = np.full(links.movieId.max()+1,-1,'int32')
+    items[links.movieId] = [index.get('tt%07d'%i,-1) for i in links.imdbId]
+    print('Reading MovieLens…',flush=True)
+    ratings = pd.read_csv(ml/'ratings.csv',usecols=['userId','movieId','rating'],
+                          dtype={'userId':'int32','movieId':'int32','rating':'float32'})
+    i = items[ratings.movieId]
+    ok = i>=0
+    return ratings.userId.to_numpy()[ok], i[ok], ratings.rating.to_numpy()[ok]
+
+def positions(ratings, plot, genres):
+    # Common axes for all rounds. Bound the radius, preserving direction.
+    features = np.hstack([ratings*.85,plot,normalize(genres)*.8])
+    features -= features.mean(axis=0)
+    u, sing, _ = randomized_svd(features,n_components=3,n_iter=8,random_state=73)
+    xyz = u*sing
+    radius = np.linalg.norm(xyz,axis=1,keepdims=True)
+    return xyz*.68/np.maximum(.68,radius)
+
+# Six bits per component, with increasing precision around zero.
+def encode(v):
+    return ''.join(chr(64+round(28*np.sign(x)*np.sqrt(abs(x)))) for x in v)
+
+def decode(text):
+    x = np.array([ord(c)-64 for c in text],dtype=float)
+    return x*abs(x)/784
 
 def prepare():
     cols = 'id title original_language release_date runtime vote_average vote_count genres overview keywords imdb_id'.split()
@@ -34,26 +76,11 @@ def prepare():
     text = df.overview + ' ' + (df.keywords + ' ')*3
     X = TfidfVectorizer(min_df=3,max_df=.25,stop_words='english',sublinear_tf=True,dtype=np.float32).fit_transform(text)
     np.save(root/'plot.npy', factors(X,40))
-    links = pd.read_csv(ml/'links.csv')
-    index = dict(zip(df.imdb_id,df.index))
-    lookup = {m:index.get('tt%07d'%i,-1) for m,i in zip(links.movieId,links.imdbId)}
-    print('Reading MovieLens…',flush=True)
-    ratings = pd.read_csv(ml/'ratings.csv',usecols=['userId','movieId','rating'],
-                          dtype={'userId':'int32','movieId':'int32','rating':'float32'})
-    items = np.full(max(lookup)+1,-1,'int32')
-    items[links.movieId] = list(lookup.values())
-    i = items[ratings.movieId]
-    ok = i>=0
-    u = ratings.userId.to_numpy()[ok]
-    r = ratings.rating.to_numpy()[ok]
-    del ratings
-    means = np.bincount(u,r)/np.maximum(1,np.bincount(u))
-    A = csr_matrix((r-means[u].astype('float32'),(i[ok],u)),shape=(len(df),max(u)+1))
-    print('Factoring',A.shape,A.nnz,flush=True)
-    np.save(root/'counts.npy',np.diff(A.indptr))
-    np.save(root/'ratings.npy',factors(normalize(A),32))
+    counts, ratings = rating_factors(*read_ratings(dict(zip(df.imdb_id,df.index))),len(df))
+    np.save(root/'counts.npy',counts)
+    np.save(root/'ratings.npy',ratings)
 
-if __name__=='__main__' and '--cached' not in sys.argv:
+if __name__=='__main__' and not {'--cached','--ratings-only'} & set(sys.argv):
     prepare()
 
 def credits():
@@ -66,22 +93,34 @@ def credits():
     print("Credits",len(df))
     df.to_pickle(root/'credits.pkl')
 
-if __name__=='__main__' and '--cached' not in sys.argv:
+if __name__=='__main__' and not {'--cached','--ratings-only'} & set(sys.argv):
     credits()
+
+def write(out):
+    for j in range(0,len(out),2000):
+        chunk = out[j:j+2000]
+        Path(f'model/catalog-{j//2000:02}.jsonl').write_text(''.join(
+            json.dumps(x,ensure_ascii=False,separators=(',',':'))+'\n' for x in chunk))
+
+def refresh_ratings():
+    """Refit rating factors for the checked-in catalog. Needs only MovieLens."""
+    out = [json.loads(x) for f in sorted(Path('model').glob('catalog-*.jsonl')) for x in f.read_text().splitlines()]
+    active = [row for row in out if row[13]]
+    counts, ratings = rating_factors(*read_ratings({row[2]:i for i,row in enumerate(active)}),len(active))
+    plot = np.array([decode(row[13][32:]) for row in active])
+    xyz = positions(ratings,plot,pd.Series([row[5] for row in active]).str.get_dummies(sep=' ').values)
+    for row, n, v, pos in zip(active,counts,ratings,xyz):
+        row[11] = int(n)
+        row[13] = encode(v)+row[13][32:]
+        row[14] = np.round(pos,4).tolist()
+    write(out)
 
 def export():
     df = pd.read_pickle(root/'meta.pkl').join(pd.read_pickle(root/'credits.pkl'),on='id').fillna('')
     counts = np.load(root/'counts.npy')
     ratings = np.load(root/'ratings.npy')
     plot = np.load(root/'plot.npy')
-    # Common axes for all rounds. Bound the radius, preserving direction.
-    genres = df.genres.str.get_dummies(sep=', ').values
-    features = np.hstack([ratings*.85,plot,normalize(genres)*.8])
-    features -= features.mean(axis=0)
-    u, sing, _ = randomized_svd(features,n_components=3,n_iter=8,random_state=73)
-    xyz = u*sing
-    radius = np.linalg.norm(xyz,axis=1,keepdims=True)
-    xyz *= .68/np.maximum(.68,radius)
+    xyz = positions(ratings,plot,df.genres.str.get_dummies(sep=', ').values)
     old = pd.read_csv('src/credits.psv',sep='|')
     legacy = dict(zip(old.imdb, old.title))
     stable = list(legacy)
@@ -122,9 +161,7 @@ def export():
             elif ((13<=n<=85 and counts[i]<600) if hi else (80<=n<=1300 and counts[i]<9000)) and quality>=6.66:
                 role = 'gem'
         genres = f.genres.lower().replace('science fiction','sci-fi').replace(', ',' ')
-        # Six bits per component, with increasing precision around zero.
-        v = np.r_[ratings[i], plot[i]]
-        encoded = ''.join(chr(64+round(28*np.sign(x)*np.sqrt(abs(x)))) for x in v)
+        encoded = encode(np.r_[ratings[i], plot[i]])
         summary = ' '.join(f.overview.split())
         limit = 360 if role else 152
         if len(summary)>limit:
@@ -137,12 +174,9 @@ def export():
                     ', '.join(f.cast.split(', ')[:3]),summary,round(100*quality),round(100*fame),
                     int(counts[i]),role,encoded,np.round(xyz[i],4).tolist(),alias])
     assert len(titles)==len(out)
-    for j in range(0,len(out),2000):
-        chunk = out[j:j+2000]
-        (folder/f'catalog-{j//2000:02}.jsonl').write_text(''.join(
-            json.dumps(x,ensure_ascii=False,separators=(',',':'))+'\n' for x in chunk))
+    write(out)
     from collections import Counter
     print(Counter((r[3],r[12]) for r in out))
 
 if __name__=='__main__':
-    export()
+    refresh_ratings() if '--ratings-only' in sys.argv else export()
