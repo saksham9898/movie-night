@@ -3,30 +3,11 @@ const movies = FILMS;
 const size=20, rounds=3;
 const mean=a=>a.reduce((v,x)=>v+x,0)/Math.max(1,a.length);
 const top=a=>mean(a.sort((a,b)=>b-a).slice(0,3));
-const features=['themes','style','genres','directors','companies'];
-const weights=[.25,.30,.15,.2,.1];
-const channels=features.map((key,j)=>{
-  const sets=movies.map(m=>new Set(m[key].split(' ').filter(Boolean)));
-  const counts=new Map();
-  for(const row of sets) for(const t of row)counts.set(t,(counts.get(t)||0)+1);
-  const idf=t=>(1+Math.log((1+movies.length)/(1+counts.get(t))))**2;
-  const norm=sets.map(row=>Math.sqrt([...row].reduce((n,t)=>n+idf(t),0)));
-  return (i,k)=>{
-    let common=0;
-    for(const t of sets[i]) if(sets[k].has(t))common+=j<2?idf(t):1;
-    return j<2?common/(norm[i]*norm[k]||1):common/(sets[i].size+sets[k].size-common||1);
-  };
-});
-const cache=new Map();
-function similarity(i,k){
-  const key=Math.min(i,k)*movies.length+Math.max(i,k);
-  if(!cache.has(key))cache.set(key,channels.reduce((sum,f,j)=>sum+weights[j]*f(i,k),0));
-  return cache.get(key);
-}
-function discover(s,scheduled){
-  if(scheduled.length===size)return scheduled;
-  const used=s.rounds.flat().filter(i=>i>=0);
-  const pool=movies.map((_,i)=>i).filter(i=>!used.includes(i)&&!scheduled.includes(i)).map(i=>{
+const similarity=makeSimilarity(movies);
+const positions=POSITIONS;
+function discover(s){
+  const used=s.rounds.flat();
+  const pool=movies.map((_,i)=>i).filter(i=>!used.includes(i)).map(i=>{
     const sim=used.map(k=>similarity(i,k));
     const profile=s.players.map(p=>{
       const yes=[],no=[];
@@ -41,9 +22,9 @@ function discover(s,scheduled){
     const group=avg-.5*Math.sqrt(mean(profile.map(x=>(x-avg)**2)));
     const fit=Math.max(0,Math.min(1,(group+.5)/1.5));
     return {i,relevance:.7*fit+.15*(movies[i].quality??.5)+.15*(movies[i].novelty??.5),
-            overlap:Math.max(0,...scheduled.filter(k=>k>=0).map(k=>similarity(i,k))), familiarity:Math.max(0,...sim)};
+            overlap:0, familiarity:Math.max(...sim)};
   });
-  const batch=scheduled.slice();
+  const batch=[];
   while(batch.length<size){
     const score=x=>.8*x.relevance-.2*x.overlap-(batch.length>=18?.35*x.familiarity:0);
     const best=pool.reduce((a,b)=>score(a)>=score(b)?a:b);
@@ -59,105 +40,59 @@ function rank(s){
     return {i,no:vs.filter(v=>v.value<0).length,yes:vs.filter(v=>v.value>0).length,
             seen:vs.filter(v=>v.seen).length};
   });
-  s.hits=items.filter(x=>s.discoveries.includes(x.i)).filter(x=>!x.seen && x.yes>=.8*s.players.length).length;
+  s.hits=items.slice(size).filter(x=>!x.seen && x.yes>=.8*s.players.length).length;
   return items.sort((a,b)=>a.no-b.no||b.yes-a.yes||a.seen-b.seen||
-         filmAt(s,a.i).title.localeCompare(filmAt(s,b.i).title)).map(x=>x.i);
+         movies[a.i].title.localeCompare(movies[b.i].title)).map(x=>x.i);
 }
 class Invalid extends Error{}
 function check(ok,message){if(!ok)throw new Invalid(message)}
 function player(name,token){
   check(typeof name==='string'&&name.trim().length>0&&name.trim().length<=26,'Enter a name up to 26 characters.');
-  return {name:name.trim(),token,votes:{},picks:[],ready:false,nope:true};
+  return {name:name.trim(),token,votes:{},pick:null,nope:true};
 }
-// Catalog IDs retain their positions. Trip-specific titles use negative IDs.
-const filmAt=(s,i)=>i<0?s.extra[-i-1]:movies[i];
-function key(t){return t.normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase()}
-const catalogIndex=new Map(movies.map((m,i)=>[key(m.title),i]));
-function indexOf(s,title){
-  if(typeof title!=='string')return null;
-  const k=key(title);
-  if(catalogIndex.has(k))return catalogIndex.get(k);
-  const i=s.extra.findIndex(m=>key(m.title)===k);
-  return i===-1?null:-i-1;
-}
-function upgrade(s){
-  s.extra??=[];
-  s.discoveries??=s.rounds.slice(1).flat();
+function next(s,batch){
+  s.phase='vote';
+  s.paused=false;
+  s.rounds.push(batch);
   for(const p of s.players){
-    p.picks??=Number.isInteger(p.pick)?[p.pick]:[];
-    delete p.pick;
-    p.ready??=s.phase!=='nominate';
-  }
-}
-function canJoin(s){
-  return s.players.length<s.capacity && s.rounds.length<=1;
-}
-function shuffled(batch){
-  const deck=batch.slice();
-  for(let i=deck.length-1;i>0;i--){
-    const j=Math.floor(Math.random()*(i+1));
-    [deck[i],deck[j]]=[deck[j],deck[i]];
-  }
-  return deck;
-}
-function pending(s){
-  const used=new Set(s.rounds.flat());
-  const lists=s.players.map(p=>p.picks.filter(i=>!used.has(i)));
-  const batch=[];
-  // Take at most one new film from each person per pass, rotating first pick.
-  while(batch.length<size && lists.some(a=>a.length)){
-    for(let i=0;i<lists.length && batch.length<size;i++){
-      const q=lists[(i+s.rounds.length)%lists.length];
-      while(q.length && used.has(q[0]))q.shift();
-      if(q.length){const k=q.shift();batch.push(k);used.add(k)}
+    p.undo=null;
+    p.deck=batch.slice();
+    for(let i=p.deck.length-1;i>0;i--){
+      const j=Math.floor(Math.random()*(i+1));
+      [p.deck[i],p.deck[j]]=[p.deck[j],p.deck[i]];
     }
   }
-  return batch;
-}
-function next(s){
-  const picks=pending(s);
-  let batch;
-  if(s.rounds.length){
-    batch=discover(s,picks);
-    s.discoveries.push(...batch.slice(picks.length));
-  }else{
-    batch=[...new Set([...picks,...movies.map((_,i)=>i)])].slice(0,size);
-  }
-  s.phase='vote';
-  s.rounds.push(batch);
-  for(const p of s.players)p.deck=shuffled(batch);
 }
 function apply(s,p,b){
-  const host=p===s.players[0];
-  let film=indexOf(s,b.title);
+  const host=p===s.players[0], film=movies.findIndex(m=>m.title===b.title);
   switch(b.action){
     case 'nominate':
-    case 'remove': {
-      check(s.rounds.length<rounds,'All three rounds have been set.');
-      check(typeof b.title==='string'&&b.title.trim()&&b.title.length<=140,'Enter a film title up to 140 characters.');
-      if(film===null){
-        check(b.action==='nominate'&&b.custom===true,'Choose a result or add your own title.');
-        film=-s.extra.push({title:b.title.trim().replace(/\s+/gu,' '),custom:true});
-      }
-      check(!s.rounds.flat().includes(film),'This film is already on a ballot.');
-      if(b.action==='nominate'){
-        if(!p.picks.includes(film))p.picks.push(film);
-      }else p.picks=p.picks.filter(i=>i!==film);
-      break;
-    }
+      check(s.phase==='nominate'&&film>=0,'Nominations are closed or film unavailable.');
+      p.pick=film;break;
     case 'start':
-      check(!p.ready && s.rounds.length<=1,'Voting has already started for you.');
-      if(s.phase==='nominate')next(s);
-      p.ready=true;
+      check(host&&s.phase==='nominate'&&s.players.length===s.capacity,'Wait for everyone to join.');
+      next(s,[...new Set([...s.players.map(x=>x.pick).filter(i=>i!==null),...movies.map((_,i)=>i)])].slice(0,size));
       break;
+    case 'pause': case 'resume':
+      check(host && s.phase==='vote' && b.round===s.rounds.length,'Only the host can change this round.');
+      s.paused=b.action==='pause';break;
+    case 'release':
+      check(host && s.phase==='intermission' && b.round===s.rounds.length,'Wait for all ballots and the host.');
+      if(s.rounds.length<rounds)next(s,discover(s));
+      else {s.phase='watch';s.queue=rank(s)}
+      break;
+    case 'undo':
+      check(s.phase==='vote'&&!s.paused&&p.deck.length&&p.undo===film,'That vote is locked.');
+      p.deck.unshift(film);delete p.votes[film];p.undo=null;break;
     case 'vote':
-      check(s.phase==='vote'&&p.ready&&film!==null&&film===p.deck[0],'This card has already changed. Refresh your ballot.');
+      check(!s.paused,'Voting is paused.');
+      check(s.phase==='vote'&&film===p.deck[0],'This card has already changed. Refresh your ballot.');
       check([-1,0,1].includes(b.value)&&(!b.fatigue||(b.value===-1&&b.seen===true)),'Invalid vote.');
       p.votes[film]={value:b.value,seen:b.seen===true,fatigue:b.fatigue===true};
       p.deck.shift();
-      if(s.players.length===s.capacity && s.players.every(x=>!x.deck.length)){
-        if(s.rounds.length<rounds)next(s);
-        else {s.phase='watch';s.queue=rank(s)}
+      p.undo=p.deck.length?film:null;
+      if(s.players.every(x=>!x.deck.length)){
+        s.phase='intermission';
       }
       break;
     case 'nope': case 'watched':
@@ -168,54 +103,109 @@ function apply(s,p,b){
     default:throw new Invalid('Unknown action.');
   }
 }
+const layouts=new Map();
+function layout(ids){
+  const key=ids.join(',');
+  if(layouts.has(key))return layouts.get(key);
+  const groups=clusterFilms(ids,similarity);
+  const names=groups.map(group=>{
+    const freq=new Map();
+    for(const i of group){
+      for(const k of ['genres','style','themes']){
+        for(const t of movies[i][k].split(' '))if(t)freq.set(t,(freq.get(t)||0)+1);
+      }
+    }
+    return [...freq].sort((a,b)=>b[1]-a[1]).slice(0,2).map(([t])=>t).join(' · ');
+  });
+  const dots=ids.map((id,j)=>({
+    name:movies[id].title, pos:positions[id], group:groups.findIndex(g=>g.includes(id)),
+    near:ids.map((k,i)=>({i,sim:i===j?0:similarity(id,k)}))
+      .filter(x=>x.sim>0).sort((a,b)=>b.sim-a.sim).slice(0,3).map(x=>x.i)
+  }));
+  if(layouts.size>=48)layouts.delete(layouts.keys().next().value);
+  const result={dots,groups,names};
+  layouts.set(key,result);
+  return result;
+}
+function profile(s,p,round,shared){
+  const ids=s.rounds.slice(0,round).flat();
+  const {dots,groups,names}=layout(ids);
+  const result={round,dots,names,mine:ids.map(i=>p.votes[i].value)};
+  if(shared){
+    // Send coarse groupings only, with no ballot counts, per-film reactions
+    // or seen flags. Skip rewatch fatigue when estimating interest.
+    const scores=s.players.map(person=>groups.map(group=>{
+      const votes=group.map(i=>person.votes[i]).filter(v=>!v.fatigue);
+      return votes.length<3?0:mean(votes.map(v=>v.value));
+    }));
+    const band=x=>x>=.4?1:x<=-.25?-1:0;
+    result.friends=s.players.flatMap((person,i)=>person===p?[]:
+      [{name:person.name,interest:scores[i].map(band)}]);
+    result.group=groups.map((_,j)=>band(mean(scores.map(row=>row[j]))));
+  }
+  return result;
+}
 function view(s,p){
   const out={name:p.name,host:p===s.players[0],phase:s.phase,round:s.rounds.length,
     people:s.capacity,joined:s.players.length,nope:p.nope};
-  if(s.rounds.length<rounds){
-    out.options=movies.map(x=>x.title).sort();
-    out.locked=s.rounds.flat().map(i=>filmAt(s,i).title);
-    out.picks=p.picks.map(i=>({title:filmAt(s,i).title,round:s.rounds.findIndex(r=>r.includes(i))+1}));
-    out.nominated=s.players.filter(x=>x.picks.length).length;
+  if(s.phase==='nominate'){
+    return {...out,options:movies.map(x=>x.title).sort(),pick:movies[p.pick]?.title,
+      nominated:s.players.filter(x=>x.pick!==null).length,names:s.players.map(x=>x.name)};
   }
-  if(!p.ready)Object.assign(out,{phase:'nominate',names:s.players.map(x=>x.name)});
-  else if(s.phase==='vote')Object.assign(out,{count:size-p.deck.length,
-    finished:s.players.filter(x=>!x.deck.length).length,film:filmAt(s,p.deck[0])});
-  else Object.assign(out,{film:filmAt(s,s.queue[0]),watched:s.watched,reports:[{hits:s.hits,total:s.discoveries.length}]});
+  const voting=s.phase==='vote';
+  if(voting||s.phase==='intermission'){
+    out.count=size-p.deck.length;
+    out.paused=!!s.paused;
+    out.finished=s.players.filter(x=>!x.deck.length).length;
+    if(out.host)out.progress=s.players.map(x=>({name:x.name,count:size-x.deck.length}));
+    if(voting&&!s.paused&&p.deck.length){
+      out.film=movies[p.deck[0]];
+      out.upcoming=p.deck.slice(1,3).map(i=>movies[i]);
+      out.undo=movies[p.undo]?.title;
+    }
+  }else Object.assign(out,{film:movies[s.queue[0]],watched:s.watched,reports:[{hits:s.hits}]});
+  const shared=out.round-Number(voting);
+  out.maps=[];
+  if(voting&&!p.deck.length)out.maps.push(profile(s,p,out.round,false));
+  for(let i=shared;i>0;i--)out.maps.push(profile(s,p,i,true));
   return out;
 }
-const uuid=()=>crypto.randomUUID();
 const json=(x,status=200)=>Response.json(x,{status,headers:{'Cache-Control':'no-store'}});
-export async function api(req,store){
+export async function api(req,store,hostEmail){
   try{
     check(req.method==='POST'&&req.headers.get('Content-Type')?.startsWith('application/json'),'Use a JSON POST.');
     const b=await req.json();
     check(b&&typeof b==='object','Missing request.');
-    const token=req.headers.get('X-Player')||'';
-    check(/^[a-f0-9-]{36}$/.test(token),'Please reopen the trip in your original browser.');
-    if(b.action==='create'){
+    const token=req.headers.get('oai-authenticated-user-id');
+    if(!token)return json({detail:'Sign in to Movie Night and reload the page.'},401);
+    const owner=!!hostEmail && req.headers.get('oai-authenticated-user-email')?.toLowerCase()===hostEmail.toLowerCase();
+    // Only this single record participates in the trip. Previous test rooms stay isolated.
+    const room='main';
+    if(b.action==='setup'){
+      check(owner,'Only the site owner can open nominations.');
       check(Number.isInteger(b.people)&&b.people>=2&&b.people<=12,'Choose 2–12 players.');
-      const id=uuid(),p=player(b.name,token);
-      const s={players:[p],capacity:b.people,phase:'nominate',rounds:[],watched:0,extra:[],discoveries:[]};
-      await store.insert(id,JSON.stringify(s));
-      return json({...view(s,p),room:id});
+      const p=player(b.name,token);
+      const s={players:[p],capacity:b.people,phase:'nominate',rounds:[],watched:0};
+      check(await store.insert(room,JSON.stringify(s)),'Movie Night has already been set up.');
+      return json(view(s,p));
     }
-    check(typeof b.room==='string'&&/^[a-f0-9-]{36}$/.test(b.room),'Invalid trip link.');
     for(let attempt=0;attempt<16;attempt++){
-      const row=await store.get(b.room);
-      check(row,'Trip not found. Check your link.');
+      const row=await store.get(room);
+      if(!row){
+        check(!b.action,'Wait for the host to open nominations.');
+        return json({phase:owner?'setup':'waiting'});
+      }
       const s=JSON.parse(row.payload);
-      upgrade(s);
       let p=s.players.find(x=>x.token===token);
-      if(!p&&b.action!=='join')return json({phase:'join',open:canJoin(s)});
+      if(!p&&b.action!=='join')return json({phase:'join',open:s.phase==='nominate'&&s.players.length<s.capacity});
       if(!b.action||(p&&b.action==='join'))return json(view(s,p));
       if(b.action==='join'){
-        check(canJoin(s),'This trip is full.');
+        check(s.phase==='nominate'&&s.players.length<s.capacity,'Trip is full or voting has started.');
         p=player(b.name,token);
         check(!s.players.some(x=>x.name.toLowerCase()===p.name.toLowerCase()),'That name is taken.');
-        if(s.rounds.length)p.deck=shuffled(s.rounds[0]);
         s.players.push(p);
       }else apply(s,p,b);
-      if(await store.update(b.room,row.version,JSON.stringify(s)))return json(view(s,p));
+      if(await store.update(room,row.version,JSON.stringify(s)))return json(view(s,p));
       await new Promise(resolve=>setTimeout(resolve,5+Math.random()*Math.min(200,12*(attempt+1))));
     }
     return json({detail:'Busy room. Please try again.'},409);

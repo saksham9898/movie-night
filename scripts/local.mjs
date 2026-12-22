@@ -17,8 +17,12 @@ createServer(async(req,res)=>{
     const chunks=[];
     for await(const chunk of req) chunks.push(chunk);
     const request=new Request('http://localhost'+req.url,{method:req.method,headers:req.headers,body:req.method==='POST'?Buffer.concat(chunks):undefined});
-    const response=await app.fetch(request,{DB});
-    res.writeHead(response.status,Object.fromEntries(response.headers));
+    // Local development only. In production Sites supplies both headers.
+    const id=request.headers.get('cookie')?.match(/(?:^|; )localId=([0-9a-f-]+)/)?.[1]||crypto.randomUUID();
+    request.headers.set('oai-authenticated-user-id',id);
+    request.headers.set('oai-authenticated-user-email','local@example.invalid');
+    const response=await app.fetch(request,{DB,MOVIE_HOST_EMAIL:'local@example.invalid'});
+    res.writeHead(response.status,{...Object.fromEntries(response.headers),'Set-Cookie':'localId='+id+'; HttpOnly; SameSite=Lax; Path=/'});
     res.end(await response.text());
   }catch{res.writeHead(500);res.end('Request failed.')}
 }).listen(port,host,()=>console.log('Listening on http://'+host+':'+port));

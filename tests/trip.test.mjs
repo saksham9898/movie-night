@@ -11,26 +11,26 @@ for(const n of [2,3,10,11,12])test(n+' people cast '+60*n+' votes in three round
     first:async()=>db.prepare(q).get(...args)
   })})};
   const keys=Array.from({length:n+1},()=>crypto.randomUUID());
-  let room;
   async function call(i,b={},expected=200){
-    const req=new Request('https://test.invalid/api/trip',{method:'POST',headers:{'X-Player':keys[i],'Content-Type':'application/json'},body:JSON.stringify({...b,room})});
-    const res=await worker.fetch(req,{DB});
+    const req=new Request('https://test.invalid/api/trip',{method:'POST',headers:{'oai-authenticated-user-id':keys[i],'oai-authenticated-user-email':i===0?'owner@example.invalid':'guest@example.invalid','Content-Type':'application/json'},body:JSON.stringify(b)});
+    const res=await worker.fetch(req,{DB,MOVIE_HOST_EMAIL:'owner@example.invalid'});
     const data=await res.json();
     if(expected)assert.equal(res.status,expected,JSON.stringify(data));
     for(const k of ['votes','players','tokens','queue','deck'])assert(!(k in data));
     return data;
   }
-  if(n===2)for(const people of [1,13])await call(0,{action:"create",name:"Host",people},400);
-  room=(await call(0,{action:'create',people:n,name:'Host'})).room;
+  await call(0,{action:'setup',people:n,name:'Host'});
   assert.equal((await call(1)).phase,'join');
+  await call(0,{action:'start'},400);
   const all=Array.from({length:n},(_,i)=>i);
   await Promise.all(all.slice(1).map(i=>call(i,{action:'join',name:'Guest '+i})));
   await call(n,{action:'join',name:'Overflow'},400);
   await call(1,{action:'nominate',title:'Coherence'});
-  await Promise.all(all.slice(1).map(i=>call(i,{action:'start'})));
+  await call(1,{action:'start'},400);
   await call(0,{action:'start'});
   const seen=new Set();
   for(let round=1;round<=3;round++){
+    await call(0,{action:'release',round},400);
     const batches=await Promise.all(all.map(async i=>{
       let card=await call(i);
       const batch=[];
@@ -44,6 +44,25 @@ for(const n of [2,3,10,11,12])test(n+' people cast '+60*n+' votes in three round
       }
       return batch.sort();
     }));
+    const ready=await call(0);
+    assert.equal(ready.phase,'intermission');
+    assert.equal(ready.finished,n);
+    assert.equal(ready.film,undefined);
+    assert.equal(ready.maps.length,round);
+    const map=ready.maps[0];
+    assert.equal(map.dots.length,20*round);
+    assert.equal(map.friends.length,n-1);
+    for(const friend of map.friends){
+      assert.deepEqual(Object.keys(friend).sort(),['interest','name']);
+      assert.equal(friend.interest.length,map.names.length);
+    }
+    for(let g=0;g<map.names.length;g++)assert(map.dots.filter(d=>d.group===g).length>=4);
+    assert.deepEqual(map.dots,(await call(1)).maps[0].dots);
+    if(round>1)assert.deepEqual(map.dots.slice(0,-20).map(d=>d.pos),ready.maps[1].dots.map(d=>d.pos));
+    await call(1,{action:'release',round},400);
+    await call(0,{action:'release',round:round-1},400);
+    const unlock=await Promise.all([0,0].map(i=>call(i,{action:'release',round},null)));
+    assert.equal(unlock.filter(x=>x.detail).length,1);
     for(const b of batches)assert.deepEqual(b,batches[0]);
     if(round===1)assert(batches[0].includes('Coherence'));
     for(const t of batches[0]){assert(!seen.has(t));seen.add(t)}
@@ -58,78 +77,4 @@ for(const n of [2,3,10,11,12])test(n+' people cast '+60*n+' votes in three round
   await call(1,{action:'watched',title:result.film.title},400);
   assert.equal((await call(0,{action:'watched',title:result.film.title})).watched,1);
   db.close();
-});
-
-test('start alone, fill 20, join later, nominate search results and custom titles across rounds',async()=>{
-  let state;
-  const store={insert:async(id,payload)=>{state={id,payload,version:0}},
-    get:async id=>id===state.id?state:null,
-    update:async(id,v,payload)=>{state={id,payload,version:v+1};return true}};
-  const tokens=[crypto.randomUUID(),crypto.randomUUID(),crypto.randomUUID()];
-  const {api}=await import('../worker/index.js');
-  async function call(i,action,fields={},status=200){
-    const req=new Request('https://test.invalid/api/trip',{method:'POST',headers:{'X-Player':tokens[i],'Content-Type':'application/json'},body:JSON.stringify({action,room:state?.id,...fields})});
-    const res=await api(req,store);
-    const data=await res.json();
-    assert.equal(res.status,status,JSON.stringify(data));return data;
-  }
-  const create=await call(0,'create',{name:'Host',people:3});
-  assert(create.options.includes('Coherence'));
-  for(let i=0;i<24;i++)await call(0,'nominate',{title:'Custom '+i,custom:true});
-  await call(0,'nominate',{title:'   CUSTOM  23 ',custom:true});
-  const removed=await call(0,'remove',{title:'Custom 23'});
-  assert.equal(removed.picks.length,23);
-  await call(0,'start');
-  async function vote(i){
-    let out=await call(i);
-    const deck=[];
-    for(let n=0;n<20;n++){
-      deck.push(out.film.title);
-      out=await call(i,'vote',{title:out.film.title,value:1});
-    }
-    return deck.sort();
-  }
-  const first=await vote(0);
-  assert(first.includes('Custom 0'));
-  assert.equal((await call(0)).round,1);
-  assert.equal((await call(1)).open,true);
-  for(let i=1;i<3;i++){
-    const join=await call(i,'join',{name:'Friend '+i});
-    assert.deepEqual(join.picks,[]);
-    assert.equal(join.round,1);
-    await call(i,'nominate',{title:'Coherence'});
-    await call(i,'nominate',{title:'Arrival'});
-    await call(i,'start');
-    assert.deepEqual(await vote(i),first);
-  }
-  const second=await vote(1);
-  assert(second.includes('Coherence')&&second.includes('Arrival')&&second.includes('Custom 22'));
-  await call(1,'nominate',{title:'Late add',custom:true});
-  await call(1,'nominate',{title:'Arrival'},400);
-  assert.deepEqual(await vote(0),second);
-  assert.deepEqual(await vote(2),second);
-  await call(0,'nominate',{title:'Too late',custom:true},400);
-  const third=await vote(2);
-  assert(third.includes('Late add'));
-  assert.equal(new Set([...first,...second,...third]).size,60);
-  assert.deepEqual(await vote(1),third);
-  assert.deepEqual(await vote(0),third);
-  const watch=await call(0);
-  assert.equal(watch.phase,'watch');
-  assert.equal(watch.reports[0].total,34);
-});
-
-test('rotate through multiple nominators and keep saved legacy picks',async()=>{
-  const {api}=await import('../worker/index.js');
-  const tokens=[crypto.randomUUID(),crypto.randomUUID(),crypto.randomUUID()];
-  const p=t=>({name:t,token:t,pick:null,nope:true,votes:{}});
-  const s={players:tokens.map(p),capacity:3,rounds:[],phase:'nominate',watched:0};
-  s.players[0].picks=Array.from({length:24},(_,i)=>i);
-  s.players[1].pick=42;s.players[2].pick=43;
-  let saved;
-  const store={get:async()=>({payload:JSON.stringify(s),version:0}),update:async(id,v,payload)=>{saved=JSON.parse(payload);return true}};
-  const response=await api(new Request('https://test.invalid/api/trip',{method:'POST',headers:{'X-Player':tokens[2],'Content-Type':'application/json'},body:JSON.stringify({room:crypto.randomUUID(),action:'start'})}),store);
-  assert.equal(response.status,200);
-  assert.deepEqual(saved.rounds[0].slice(0,3),[0,42,43]);
-  assert.equal(saved.players[0].deck.length,20);
 });

@@ -1,268 +1,56 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Movie Night</title>
-<style>
-*{box-sizing:border-box}
-:root{color-scheme:dark;--ink:#19221e;--paper:#f9f3df;--mint:#b2edc9;--line:#425049;--orange:#ff8969}
-body{margin:0;background:#14201d;color:var(--paper);font:16px/1.45 system-ui,sans-serif}
-main{max-width:510px;margin:auto;padding:24px 20px 32px}
-header,.row,.actions{display:flex;align-items:center;justify-content:space-between;gap:10px}
-header{border-bottom:1px solid var(--line);padding-bottom:17px;margin-bottom:25px}
-strong{letter-spacing:-.6px;font-size:20px}
-strong i{display:inline-block;border:3px solid var(--orange);width:15px;height:15px;border-radius:100%;box-shadow:8px 0 0 -3px #14201d,8px 0 0 var(--orange);margin-right:16px}
-small,.tag{font:600 12px/1.4 ui-monospace,monospace;letter-spacing:1.2px;text-transform:uppercase}
-small{color:var(--mint)}
-h1,h2{font:normal 48px/1.05 Georgia,serif;letter-spacing:-1.4px;margin:18px 0}
-p{color:#c1ccc6}
-button,select{font:inherit;color:inherit;border:1px solid var(--line);background:#20342e;padding:15px 12px;border-radius:12px;cursor:pointer;width:100%;font-weight:600}
-button:hover{filter:brightness(1.09)}
-button:active{transform:translateY(1px)}
-.primary{background:var(--mint);color:var(--ink);border:0}
-.pass{color:var(--orange)}
-.actions{margin-top:15px}
-.actions button{padding:14px 3px;font-size:15px}
-.actions b{display:block;font-size:21px}
-button:disabled{opacity:.45;cursor:default}
-select{margin:9px 0 15px;max-width:100%;font-weight:normal;text-overflow:ellipsis}
-.panel{border:1px solid var(--line);border-radius:18px;padding:20px;margin:25px 0}
-.panel p{margin:0 0 10px}
-.card{position:relative;overflow:hidden;background:var(--paper);color:var(--ink);padding:24px;border-radius:18px;touch-action:pan-y;user-select:none;box-shadow:0 5px 0 #9cae9c}
-.card .poster{height:105px;display:flex;align-items:center;justify-content:center;background:var(--accent);margin:-24px -24px 22px;overflow:hidden}
-.poster i{display:block;background:repeating-radial-gradient(circle,var(--ink) 0 4px,transparent 4px 9px);width:135px;height:135px;flex-shrink:0;border-radius:50%;margin:0 -21px}
-.card h2{font-size:clamp(35px,8vw,48px);overflow-wrap:anywhere}
-.card p{color:#445349;margin:7px 0}
-.card .stub{border-top:2px dashed #c5c3af;margin:20px -24px 0;padding:15px 24px 0}
-label{display:flex;align-items:center;gap:8px;font-weight:500;cursor:pointer}
-input{width:19px;height:19px;accent-color:#296045;margin:0}
-.track{background:var(--line);height:4px;border-radius:5px;overflow:hidden;margin:12px 0 20px}
-.track div{height:100%;background:var(--mint)}
-.hint,footer{color:#9db2a8;text-align:center;font-size:13px;margin:17px 0}
-footer{border-top:1px solid var(--line);padding-top:15px}
-#error{color:var(--orange)}
-#confirm{background:var(--ink);color:var(--paper);border:1px solid var(--line);border-radius:16px;padding:22px;width:min(90vw,385px)}
-dialog::backdrop{background:#0009}
-@media(max-height:760px){main{padding-top:13px}header{margin-bottom:14px;padding-bottom:11px}.card .poster{height:68px}.card h2{font-size:34px;margin:12px 0}.card .stub{margin-top:12px}.track{margin-bottom:13px}.actions button{padding:10px 2px}}
-#name,#films{width:100%;height:auto;font:inherit;background:#20342e;color:inherit;padding:14px;border-radius:12px;border:1px solid var(--line);margin:9px 0 18px}
-select{appearance:none;padding-right:34px;background-image:linear-gradient(45deg,transparent 50%,#b2edc9 50%),linear-gradient(135deg,#b2edc9 50%,transparent 50%);background-position:calc(100% - 21px) 50%,calc(100% - 15px) 50%;background-repeat:no-repeat;background-size:6px 6px}
-#who{max-width:46%;overflow-wrap:anywhere;text-align:right}
-.hint,footer{font-size:14px}
+<link rel="stylesheet" href="/style.css">
+<main id="screening-room">
+ <section>
+  <header><span>Movie Night</span><div id="nav"></div></header>
+  <p role="alert" id="error"></p>
+  <div id="screen">Opening Movie Night…</div>
+  <div id="host" hidden>
+   <div class="eyebrow"><span>Host controls</span><span id="phase"></span></div>
+   <h2 id="head"></h2>
+   <div id="road"></div>
+   <article id="ticket">
+    <div class="eyebrow"><span id="caption"></span><span class="spools"></span></div>
+    <div id="status" aria-live="polite"></div>
+    <div id="meter"></div>
+    <div id="notice"></div>
+   </article>
+   <div id="roster">
+    <div class="eyebrow"><span>Ballots</span><span>Votes stay private</span></div>
+    <div id="players"></div>
+   </div>
+   <div class="actions"><button id="pause">Pause voting</button><button id="next"></button></div>
+   <div id="note"></div>
+  </div>
+  <div id="maps" hidden>
+   <div class="tt"><h2 id="mapName">Your taste map</h2><small id="roundLabel"></small></div>
+   <div class="bar"><select id="history" aria-label="Results by round"></select></div>
+   <div class="bar" id="friends"><div id="fs-people" aria-label="Choose profile"></div></div>
+   <div class="bar"><small id="access"></small>
+   <label>Titles<select id="fs-mode" aria-label="Movie titles"><option>Auto</option><option>On tap</option></select></label>
+  </div>
+  <div class="space">
+   <canvas role="img" aria-label="Movies by similarity"></canvas>
+   <div class="toolrow"><small>Drag to rotate · Tap a film</small><div><button id="fs-sub" aria-label="Zoom out">−</button><button id="fs-plus" aria-label="Zoom in">+</button><button id="fs-fit">Reset</button></div></div>
+  </div>
+  <div class="legend"></div>
+  <div id="fs-summary" aria-live="polite"></div>
+  <div class="pick"><select id="fs-film" aria-label="Inspect a movie"></select><span id="fs-vote"></span></div>
+  <div class="scales" aria-live="polite"></div>
+   <button id="backHost">Host controls</button>
 
-#films{margin:0}
-.nomination{margin:16px 0;padding:16px}
-.note,.nomination .note{font-size:14px;color:#b9c9bf;margin:6px 0 12px}
-#results,#mine{max-height:236px;overflow-y:auto}
-#mine:not(:empty){margin-top:14px}
-.entry{display:flex;gap:12px;align-items:center;justify-content:space-between;min-height:50px;border-top:1px solid var(--line);padding:5px 0;overflow-wrap:anywhere}
-.entry button,.entry span+span{flex:none;width:auto;padding:10px 12px;font-size:14px;color:var(--mint)}
-.entry button.remove{color:#ffc3b5}
-#more{margin:15px 0}
-summary{color:var(--mint);cursor:pointer;padding:10px 0}
-#start{margin-top:4px}
-#friends{overflow-wrap:anywhere}
-</style>
-<main>
-<header><a href="/" style="color:inherit;text-decoration:none"><strong><i></i>Movie Night</strong></a><small id="who"></small></header>
-<section id="screen" aria-live="polite">Opening your ballot…</section>
-<p role="alert" id="error"></p><footer id="status"></footer>
+  </div>
+  <footer id="who"></footer>
+ </section>
 </main>
-<dialog id="confirm"><strong id="question"></strong><p id="detail"></p><div class="actions"><button id="cancel">Cancel</button><button id="commit" class="primary">Confirm</button></div></dialog>
-<script>
-const el=id=>document.getElementById(id), screenEl=el('screen'), dialog=el('confirm');
-const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-const words=s=>esc(s.split(' ').join(' · '));
-let current, busy=false, timer, pending;
-let room=new URLSearchParams(location.search).get("trip");
-let token=localStorage.getItem('movie-night:'+room)||crypto.randomUUID();
-function lobby(join=false){
-  el('who').textContent=join?'Join a trip':'New trip';
-  el('status').textContent='3 rounds · 20 films each · 1 emergency Nope';
-  const last=localStorage.getItem('last-trip');
-  screenEl.innerHTML=`<div class="card" style="--accent:#ff8969"><div class="poster"><i></i><i></i><i></i></div>
-  <h1>${join?'Join movie night':'Pick a film together'}</h1>
-  <p>${join?'Use this same browser to come back to your ballot.':'Invite your friends, nominate films and swipe in private. Start voting while others join.'}</p></div>
-  <form class="panel" id="create"><label for="name">Your name</label>
-  <input id="name" maxlength="26" required autocomplete="given-name" placeholder="First name or nickname">
-  ${join?'':'<label for="capacity">Group size, including you</label><select id="capacity">'+Array.from({length:11},(_,i)=>'<option value="'+(i+2)+'">'+(i+2)+' people</option>').join('')+'</select>'}
-  <button class="primary">${join?'Join trip':'Create trip'}</button></form>
-  ${!join&&last?'<button id="resume">Return to my last trip</button>':''}`;
-  if(el('resume'))el('resume').onclick=()=>location.assign('?trip='+encodeURIComponent(last));
-  el('create').onsubmit=e=>{e.preventDefault();send({action:join?'join':'create',name:el('name').value,people:Number(el('capacity')?.value)})}
-}
-async function invite(){
-  try{await navigator.clipboard.writeText(location.href);el('copy').textContent='Link copied'}
-  catch{window.prompt('Copy the trip link',location.href)}
-}
-
-el('cancel').onclick=()=>dialog.close();
-el('commit').onclick=()=>{dialog.close();send(pending)};
-function ask(question,detail,body){
-  pending=body; el('question').textContent=question;el('detail').textContent=detail;dialog.showModal()
-}
-async function send(body={}){
-  if(busy)return;
-  busy=true; clearTimeout(timer); el('error').textContent='';
-  try{
-    const response=await fetch('/api/trip',{method:'POST',headers:{'Content-Type':'application/json','X-Player':token},body:JSON.stringify({...body,room})});
-    const data=await response.json();
-    if(!response.ok){if(response.status===403)screenEl.textContent='Invitation required';throw Error(data.detail)}
-    if(data.phase==='join'){
-      current=null;
-      if(data.open)lobby(true);
-      else screenEl.innerHTML='<p>This trip is closed. If you joined earlier, open this link in the same browser you used to join.</p>';
-      return;
-    }
-    if(data.room){room=data.room;history.replaceState(null,'','?trip='+room);delete data.room}
-    localStorage.setItem('movie-night:'+room,token);
-    localStorage.setItem('last-trip',room);
-    if(JSON.stringify(data)!==JSON.stringify(current)){
-      const input=el('films');
-      const editing=input&&document.activeElement===input;
-      const query=input?.value;
-      const open=el('more')?.open;
-      const seen=el('seen')?.checked;
-      const sameFilm=current?.film?.title===data.film?.title;
-      const sameRound=current?.round===data.round;
-      current=data;dialog.close();render(data);
-      if(sameFilm&&seen&&el('seen'))el('seen').checked=true;
-      if(sameRound&&open&&el('more'))el('more').open=true;
-      if(el('films')&&input&&sameRound){
-        if(query&&body.action!=='nominate'){el('films').value=query;el('films').oninput()}
-        if(editing||body.action==='nominate')el('films').focus({preventScroll:true});
-      }
-      if(body.action==='start')window.scrollTo(0,0);
-    }
-  }catch(e){el('error').textContent=e.message}
-  finally{busy=false;if(current && (current.phase!=='vote'||!current.film) && current.phase!=='done')timer=setTimeout(()=>send(),4000)}
-}
-function card(m,vote){
- const accent=m.custom?'#b2edc9':['#ff8969','#a5d3e7','#f4cc69','#bda2e3','#b2edc9'][+m.year%5];
- return `<article class="card" style="--accent:${accent}">
- <div class="poster"><i></i><i></i><i></i></div>
- <div class="tag">${m.custom?'Group nomination':esc(m.year)+' · '+words(m.genres)}</div>
- <h2>${esc(m.title)}</h2>
- ${m.custom?'':'<p>'+words(m.themes)+'</p><p><em>'+words(m.style)+'</em></p>'}
- ${vote?'<div class="stub"><label><input type="checkbox" id="seen"> I’ve seen this</label></div>':''}</article>`
-}
-function nominations(s){
-  const panel=el('nominations');
-  if(!panel||!s.options)return;
-  panel.innerHTML=`<section class="panel nomination">
-    <label for="films">Nominate films</label>
-    <p class="note">${s.round?'New picks go into the pool for round '+(s.round+1)+'.':'Add as many as you like. The first person to start sets the opening 20.'}</p>
-    <input type="search" placeholder="Search by title or add your own" id="films" maxlength="140" autocomplete="off">
-    <div id="results"></div>
-    <div id="mine"></div>
-    </section>`;
-  const input=el('films'),results=el('results'),mine=el('mine');
-  const clean=t=>t.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
-  const exact=t=>t.toLowerCase().normalize('NFKC').replace(/\s+/gu,' ').trim();
-  const locked=new Set(s.locked.map(exact));
-  const picks=new Set(s.picks.map(p=>exact(p.title)));
-  function line(box,t,label,action,custom=false){
-    const row=document.createElement('div'),title=document.createElement('span');
-    row.className='entry';title.textContent=t;
-    const control=document.createElement(action?'button':'span');
-    control.textContent=label;control.className=action==='remove'?'remove':'';
-    if(action){
-      control.setAttribute('aria-label',label+' '+t);
-      control.onclick=()=>send({action,title:t,custom});
-    }
-    row.append(title,control);box.append(row);
-  }
-  function search(){
-    const query=input.value.trim(),term=clean(query);
-    results.replaceChildren();
-    if(!query)return;
-    const matches=s.options.filter(t=>clean(t).includes(term)).sort((a,b)=>
-      Number(clean(b)===term)-Number(clean(a)===term)||
-      Number(clean(b).startsWith(term))-Number(clean(a).startsWith(term)));
-    for(const t of matches){
-      const label=locked.has(exact(t))?'On ballot':picks.has(exact(t))?'Added':'Add';
-      line(results,t,label,label==='Add'?'nominate':null);
-    }
-    if(!matches.some(t=>exact(t)===exact(query))){
-      const label=locked.has(exact(query))?'On ballot':picks.has(exact(query))?'Added':'Add title';
-      const target=document.createElement('div');
-      line(target,query,label,label==='Add title'?'nominate':null,true);
-      if(matches.length>4)results.insertBefore(target.firstChild,results.children[3]);
-      else results.append(target.firstChild);
-    }
-    results.scrollTop=0;
-  }
-  input.oninput=search;
-  if(s.picks.length){
-    const count=document.createElement('p');
-    count.className='note'; count.textContent='Your nominations ('+s.picks.length+')';
-    mine.append(count);
-    for(const pick of [...s.picks].reverse())line(mine,pick.title,pick.round?'Round '+pick.round:'Remove',pick.round?null:'remove');
-  }
-}
-function extras(s){
-  const controls=document.createElement('div');
-  screenEl.append(controls);
-  if(s.round<3){
-    controls.innerHTML='<details id="more"><summary>Nominate for round '+(s.round+1)+'</summary><div id="nominations"></div></details>';
-    nominations(s);
-  }
-  if(s.host&&s.joined<s.people){
-    const copy=document.createElement('button');copy.id='copy';copy.textContent='Copy trip link';copy.onclick=invite;
-    controls.append(copy);
-  }
-}
-
-function render(s){
- el('who').textContent=s.name+(s.host?' · Host':'');
- el('status').textContent=s.people+' people · Private ballot';
- if(s.phase==='nominate'){
-  screenEl.innerHTML=`<small>${s.joined} of ${s.people} joined</small><h1>What should we watch?</h1>
-  <p id="friends">${s.names.map(esc).join(' · ')}</p>
-  ${s.host?'<button id="copy">Copy trip link</button>':''}
-  <div id="nominations"></div>
-  <button id="start" class="primary">Start voting</button>
-  <p class="hint">${s.round?'Round one is open. You’ll get the same 20 films.':'Start whenever you’re ready. Others can join later.'}</p>`;
-  nominations(s);
-  if(s.host)el('copy').onclick=invite;
-  el('start').onclick=()=>send({action:'start'});
- }else if(s.phase==='vote'){
-  screenEl.innerHTML=`<div class="row"><small>Round ${s.round} of 3</small><span>${s.count} / 20 rated</span></div><div class="track"><div style="width:${s.count*5}%"></div></div>`;
-  if(!s.film){screenEl.innerHTML+='<h1>Ballot in.</h1><p>'+s.finished+' of '+s.people+' finished. This page updates when everyone is ready.</p>';extras(s);return}
-  screenEl.innerHTML+=card(s.film,true)+`<div class="actions">
-  <button class="pass" id="pass"><b>×</b>Pass</button><button id="neutral"><b>–</b>Fine by me</button><button class="primary" id="yes"><b>♥</b>Yes</button></div>
-  <p class="hint">Swipe left to pass, up for neutral or right for yes.</p>`;
-  ['pass','neutral','yes'].forEach((id,i)=>el(id).onclick=()=>vote(i-1));
-  const article=document.querySelector('article');let origin;
-  article.style.touchAction='none';
-  article.onpointerdown=e=>{if(e.target.closest('label'))return;origin=e;article.setPointerCapture(e.pointerId)};
-  article.onpointercancel=()=>{origin=null;article.style.transform=''};
-  article.onpointermove=e=>{if(origin)article.style.transform='translate('+((e.clientX-origin.clientX)*.35)+'px,'+Math.min(0,(e.clientY-origin.clientY)*.35)+'px)'};
-  article.onpointerup=e=>{if(!origin)return;let dx=e.clientX-origin.clientX,dy=e.clientY-origin.clientY;article.onpointercancel();
-   if(Math.abs(dx)>60 && Math.abs(dx)>Math.abs(dy))vote(Math.sign(dx));else if(dy < -60 && -dy>Math.abs(dx))vote(0)};
-  extras(s);
- }else{
-  screenEl.innerHTML=s.film?`<small>Tonight’s pick</small><div style="height:16px"></div>${card(s.film,false)}
-  <div class="actions"><button id="skip" class="pass" ${s.nope?'':'disabled'}>${s.nope?'Use my Nope':'Nope used'}</button>${s.host?'<button class="primary" id="watch">Watched</button>':''}</div>`:'<h1>That’s a wrap.</h1>';
-  if(s.film){
-   el('skip').onclick=()=>ask('Spend your only Nope?', 'Everyone skips this film for the rest of the trip.', {action:'nope',title:s.film.title});
-   if(s.host)el('watch').onclick=()=>ask('Mark as watched?', 'Reveal the next pick for everyone.',{action:'watched',title:s.film.title});
-  }
-  const hits=s.reports.reduce((a,b)=>a+b.hits,0);
-  const total=s.reports[0].total;
-  el('status').textContent+=' · '+s.watched+' watched'+(total?' · '+hits+' of '+total+' discoveries were new to everyone with at least 80% yes':'');
- }
-}
-function vote(value){
- const seen=el('seen').checked;
- const body={action:'vote',value,seen,title:current.film.title};
- if(value===-1&&seen){
-   const d=document.createElement('dialog');
-   d.style.cssText='border:1px solid #425049;border-radius:16px;padding:22px;background:#19221e;color:#f9f3df;width:min(90vw,385px)';
-   d.innerHTML='<strong>Why pass?</strong><p>Either way, this counts as a pass.</p><button id="repeat">Just skipping a rewatch</button><button id="taste" style="margin-top:10px">It’s not my taste</button>';
-   document.body.append(d);d.onclose=()=>d.remove();d.showModal();
-   el('repeat').onclick=()=>{d.close();send({...body,fatigue:true})};el('taste').onclick=()=>{d.close();send(body)};
- }else send(body);
-}
-if(room)send();else lobby();
-</script></html>
+<dialog id="confirm">
+ <strong id="question"></strong><p id="detail"></p>
+ <div id="choices"></div><button id="cancel">Cancel</button>
+</dialog>
+<script type="module" src="/app.js"></script>
+</html>
