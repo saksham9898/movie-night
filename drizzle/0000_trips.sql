@@ -1,0 +1,1 @@
+CREATE TABLE movie_trips (id TEXT PRIMARY KEY, version INTEGER NOT NULL, payload TEXT NOT NULL);
