@@ -99,23 +99,37 @@ test('pause, previous vote correction, personal map, and social release boundari
  assert.deepEqual(advanced.maps,host.maps);
 });
 
-test('current ranking lets a unanimous rewatch beat an unseen film with one neutral vote',async t=>{
+test('all 60 ballot films are excluded, including unanimous favourites',async t=>{
  const {call,begin}=fixture(t);
+ const ballot=new Set();
  await begin();
  for(let round=1;round<=3;round++){
    for(const i of [0,1,2]){
      let data=await call(i);
      for(let j=0;j<20;j++){
        const title=data.film.title;
-       const value=title==='Arrival'?1:title==='Inception'?Number(i!==2):-1;
-       data=await call(i,{action:'vote',title,seen:title==='Arrival',value});
+       ballot.add(title);
+       const value=title==='Inception'?1:0;
+       data=await call(i,{action:'vote',title,seen:true,value});
      }
    }
    await call(0,{action:'release',round});
  }
  const pick=await call(0);
- assert.equal(pick.film.title,'Arrival');
- assert.equal((await call(1,{action:'nope',title:'Arrival'})).film.title,'Inception');
+ assert.equal(ballot.size,60);
+ assert(!ballot.has(pick.film.title));
+ const title=pick.film.title;
+ const seen={action:'seen',title,seen:true};
+ assert.equal((await call(1,seen)).seenByMe,true);
+ assert.equal((await call(1,seen)).film.title,title);
+ assert.equal((await call(0)).seenByMe,false);
+ assert.equal((await call(1,{...seen,seen:false})).seenByMe,false);
+ assert.equal((await call(0,seen)).film.title,title);
+ const replacement=await call(2,seen);
+ assert.notEqual(replacement.film.title,title);
+ assert.equal(replacement.nope,true);
+ assert(!replacement.seenByMe&&!ballot.has(replacement.film.title));
+ await call(1,seen,400);
 });
 
 test('map geometry is finite, reproducible and independent of votes',()=>{
@@ -267,7 +281,7 @@ test('after the last pick the host can replay round three, then reset all active
    await call(0,{action:'release',round});
  }
  let result=await call(0);
- for(let i=0;i<60;i++)result=await call(0,{action:'watched',title:result.film.title});
+ for(let i=0;i<5;i++)result=await call(0,{action:'watched',title:result.film.title});
  assert.equal(result.phase,'done');
  const replay=await call(0,resetRequest(result,'round'));
  assert.equal(replay.phase,'vote');
@@ -281,4 +295,29 @@ test('after the last pick the host can replay round three, then reset all active
  await call(0,{...resetRequest(revealed,'hard'),confirmation:'RESET'});
  assert.deepEqual(readGame(db),{epoch:2});
  assert.equal((await call(2)).phase,'waiting');
+});
+
+test('optional nominations are searchable, private, removable and shared fairly',async t=>{
+ const {call,setup,db}=fixture(t);
+ await call(0,setup);
+ for(const i of [1,2])await call(i,{action:'join',name:'Guest '+i});
+ const find=query=>call(1,{action:'search',query});
+ const hits=(await find('taare zameen par')).results;
+ assert.equal(hits[0].language,'hi');
+ assert.equal((await find('the godfather')).results[0].title,'The Godfather');
+ assert.equal((await find('')).results.length,0);
+ const films=(await find('love')).results;
+ assert(films.length>=10&&films.length<=14);
+ for(const {title} of films)await call(1,{action:'nominate',title});
+ const state=await call(1,{action:'nominate',title:films[0].title});
+ assert.equal(state.picks.length,films.length);
+ assert.deepEqual((await call(0)).picks,[]);
+ assert.equal((await call(1,{action:'remove',title:films[1].title})).picks.length,films.length-1);
+ await call(2,{action:'nominate',title:'Coherence'});
+ await call(0,{action:'start'});
+ await call(1,{action:'search',query:'alien'},400);
+ const game=readGame(db);
+ assert.equal(game.rounds[0].length,20);
+ assert.equal(game.rounds[0].filter(i=>game.players[1].picks.includes(i)).length,3);
+ assert(game.rounds[0].includes(game.players[2].picks[0]));
 });

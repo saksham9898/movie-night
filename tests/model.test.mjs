@@ -1,0 +1,44 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,readdirSync} from 'node:fs';
+import {fold,makeEngine} from '../src/engine.mjs';
+const rows=readdirSync('model').filter(x=>x.endsWith('.jsonl')).sort()
+  .flatMap(x=>readFileSync('model/'+x,'utf8').trimEnd().split('\n').map(line=>JSON.parse(line)));
+const ids=role=>rows.flatMap((r,i)=>r[12]===role?[i]:[]);
+const engine=makeEngine([],rows.map(r=>fold(r[0])+'|'),ids('seed'),ids('gem'),i=>rows[i]);
+test('stable catalog IDs, supported languages, vectors and bounded 3D dots',()=>{
+ assert.equal(new Set(rows.map(r=>r[2])).size,rows.length);
+ assert.equal(new Set(rows.map(r=>r[0])).size,rows.length);
+ assert(rows.filter(r=>r[3]).length>=20000);
+ for(const r of rows){
+   assert(Math.hypot(...r[14])<.714);
+   if(!r[3])continue;
+   assert(r[1]>=1960&&['en','hi'].includes(r[3]));
+   assert.equal(r[13].length,72);
+ }
+});
+function simulate(genre){
+ const s={rounds:[],players:[{votes:{}},{votes:{}}]};
+ for(let j=0;j<3;j++){
+   const batch=engine.select(s);
+   assert.equal(batch.length,20);
+   assert.equal(batch.filter(i=>rows[i][3]==='hi').length,4);
+   s.rounds.push(batch);
+   for(const i of batch)for(const p of s.players)p.votes[i]={value:engine.movie(i).tags.includes(genre)?1:-1,seen:true};
+ }
+ const picks=engine.select(s,true);
+ assert.deepEqual(picks,engine.select(s,true));
+ assert.equal(new Set([...picks,...s.rounds.flat()]).size,60+picks.length);
+ assert(picks.every(i=>rows[i][12]==='gem'));
+ assert(picks.slice(0,5).filter(i=>rows[i][3]==='en').length>=4);
+ return {s,picks};
+}
+test('contrasting votes adapt later rounds and yield different out-of-ballot picks',()=>{
+ const sci=simulate('sci-fi'),rom=simulate('romance');
+ assert.deepEqual(sci.s.rounds[0],rom.s.rounds[0]);
+ assert.notDeepEqual(sci.s.rounds[1],rom.s.rounds[1]);
+ assert.notEqual(sci.picks[0],rom.picks[0]);
+ for(const [scenario,genre] of [[sci,'sci-fi'],[rom,'romance']]){
+   assert(scenario.picks.slice(0,5).some(i=>engine.movie(i).tags.includes(genre)));
+ }
+});

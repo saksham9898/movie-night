@@ -1,6 +1,10 @@
 # Movie Night
 
-One trip, 2–12 signed-in players, three rounds of 20 films. The site owner opens nominations and controls round starts, pauses and the reveal. Each player can nominate one catalog title before the first round. The recommendation model runs automatically. Fewest passes wins, followed by most yes votes, fewest previous views, then title. Each player has one veto during the reveal.
+One trip, 2–12 signed-in players, three rounds of 20 films. The site owner opens nominations and controls round starts, pauses and the reveal. Players can suggest any number of titles or skip nominations. Up to four slots per round rotate through suggestions. The rest use familiar films. Swipe up for unseen or down for seen, then aim left to pass, straight for neutral or right for yes. Tap voting is available too.
+
+After 60 votes per person the host reveals up to five discoveries, one at a time. The automatic ranking excludes every ballot film. Each player gets one veto. If at least half have already seen a pick, the app uses a reserve without spending a veto. The host marks picks watched. Existing reveals finish under their original queue until voting restarts.
+
+See [the model guide](model/DATA.md) for the offline fit, model limitations, catalog sources, licensing and rebuild instructions.
 
 Personal similarity maps appear immediately after each ballot. Everyone can explore each other's cluster preferences after the whole round closes. The service never returns another participant's ballot.
 
@@ -42,9 +46,9 @@ Tests use temporary in-memory databases. The build assembles a single Worker mod
 | --- | --- |
 | `public/` | Ballot, swipe gestures, taste map and host controls |
 | `src/game.mjs` | Voting rules, stage transitions, ranking and per-player responses |
-| `src/similarity.mjs` | Similarity based on themes, style, genres, directors and studios |
-| `src/taste.mjs` | Catalog projection into 3D and clustering |
-| `src/films.psv`, `src/credits.psv` | Movie attributes, credits and poster identifiers |
+| `src/engine.mjs` | Catalog search, similarity, adaptive ballots and group recommendations |
+| `src/taste.mjs` | Clustering for taste maps |
+| `src/films.psv`, `src/credits.psv` | Original stable movie IDs and display text |
 | `src/site.mjs`, `drizzle/` | Worker request handling and database schema |
 
 Keep film rows in their existing order. Saved votes refer to film indices. Changing the order requires migrating the stored IDs.

@@ -5,7 +5,7 @@ const el=id=>document.getElementById(id),screen=el('screen'),dialog=el('confirm'
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const put=(id,value)=>el(id).textContent=value;
 const updateMap=tasteMap(el('maps'));
-const seen=new Set();
+
 let epoch,entryState,current,page='home',timer,writing=false,revision=0;
 
 function ask(title,detail,choices=['Confirm'],hard=false){
@@ -74,7 +74,7 @@ async function send(body={},delay=0){
   if(changed||old?.paused!==data.paused||old?.film?.title!==data.film?.title)dialog.close('');
   if(body.action==='vote'&&data.count===20)page='maps';
   else if(changed&&!(data.phase==='intermission'&&page==='host'))page='home';
-  // Progress from another voter must not disturb a gesture or a seen checkbox.
+  // Progress from another voter must not disturb a gesture or an open synopsis.
   if(!body.action&&!changed&&page==='home'&&data.phase==='vote'&&data.film&&old.film?.title===data.film.title)return true;
   const enter=changed||body.action==='vote'&&data.count===20;
   render(enter);
@@ -116,22 +116,48 @@ function entry(data){
  };
 }
 function nominations(s){
- const choice=el('films')?.value;
- screen.innerHTML=`<div class="eyebrow">${s.joined} of ${s.people} joined</div><h1>What should we watch?</h1>
+ const previous=el('films'),typing=previous&&document.activeElement===previous;
+ const query=previous?.value||'';
+ screen.innerHTML=`<div class="eyebrow">${s.joined} of ${s.people} joined</div><h1>Movie night</h1>
   <p>${s.names.map(esc).join(' · ')}</p>
   ${s.host?'<button id="invite" class="wide">Copy invitation link</button>':''}
-  <div class="panel"><label for="films">Nominate one film</label>
-    <select id="films"><option value="">Choose a film…</option>${s.options.map(t=>`<option>${esc(t)}</option>`).join('')}</select>
-    <button class="primary" id="save">${s.pick?'Update nomination':'Save nomination'}</button>
-    <small>${s.pick?'Saved · '+esc(s.pick):'Optional · Nominations are anonymous'}</small>
+  <p>Rate 60 familiar films over three rounds. We’ll use your votes to find five hidden gems outside the ballot.</p>
+  <div class="panel"><label for="films">Suggest a film <small>· Optional</small></label>
+    <input id="films" type="search" autocomplete="off" placeholder="Search 20,000 films by title">
+    <div id="hits" aria-live="polite"></div>
+    <div id="saved">${s.picks.map((title,i)=>`<button data-index="${i}" aria-label="Remove ${esc(title)}">${esc(title)} ×</button>`).join('')}</div>
+    <small>English and Hindi · 1960 onwards. Add as many as you like. We rotate through suggestions for up to four slots each round.</small>
   </div>
-  <p>${s.nominated} of ${s.people} nominated a film. Everyone gets the same 20 films in a different order.</p>
-  ${s.host?'<button class="wide" id="start">Open round 1</button>':'<p>Waiting for the host to open voting.</p>'}`;
- const list=el('films');
- list.value=choice||s.pick||'';
- list.onchange=()=>el('save').disabled=!list.value||list.value===s.pick;
- list.onchange();
- el('save').onclick=()=>send({action:'nominate',title:list.value});
+  ${s.host?'<button class="primary" id="start">Open round 1</button>':'<p>You’re in. Voting opens when the host starts round 1.</p>'}`;
+ const input=el('films'),hits=el('hits');
+ let delay,seq=0;
+ function search(){
+   clearTimeout(delay);
+   const generation=++seq,q=input.value.trim();
+   hits.replaceChildren();
+   if(!q)return;
+   hits.textContent='Searching…';
+   delay=setTimeout(async()=>{
+    try{
+     const {results}=await request({action:'search',query:q});
+     if(generation!==seq||!input.isConnected)return;
+     hits.textContent=results?.length?'':'No matching films.';
+     for(const film of results||[]){
+       const b=document.createElement('button');
+       b.disabled=s.picks.includes(film.title);
+       b.innerHTML=`<span>${esc(film.title)}<small>${film.year} · ${film.language==='hi'?'Hindi':'English'}${film.director?' · '+esc(film.director):''}</small></span><strong>${b.disabled?'Added':'＋'}</strong>`;
+       b.onclick=()=>{if(!writing){input.value='';send({action:'nominate',title:film.title})}};
+       hits.append(b);
+     }
+    }catch(e){if(generation===seq)hits.textContent=e.message}
+   },180);
+ }
+ input.oninput=search;input.value=query;
+ if(typing)input.focus();
+ if(query)search();
+ for(const button of el('saved').querySelectorAll('button')){
+   button.onclick=()=>send({action:'remove',title:s.picks[Number(button.dataset.index)]});
+ }
  if(!s.host)return;
  el('invite').onclick=async()=>{
   const link=location.origin+'/';
@@ -183,14 +209,24 @@ function host(s){
  put('note',ready?'Only you can release this stage.':'All ballots are required before release.');
 }
 function watch(s){
- screen.innerHTML=s.film?`<div class="eyebrow">Tonight’s pick</div><br>${ticket(s.film)}
+ if(!s.film){
+   screen.innerHTML=`<h1>That’s a wrap.</h1><p>${s.watched} watched · All picks finished.</p>`;
+   return;
+ }
+ const title=s.film.title;
+ const explanation=s.because?esc(s.because):'Selected for your group’s mix of tastes, with a preference for less familiar films.';
+ screen.innerHTML=`<div class="eyebrow">Tonight’s pick ${s.discovery?`· ${s.watched+1} of 5 · ${s.film.language==='hi'?'Hindi':'English'}`:''}</div>
+   ${s.discovery?`<p class="why">${explanation}</p>`:'<br>'}
+   ${ticket(s.film)}
+   ${s.discovery?`<button class="wide" id="familiar" aria-pressed="${s.seenByMe}">${s.seenByMe?'Seen ✓ · Undo':'I’ve seen this'}</button>
+   <small class="rule">If at least half have seen it, we’ll swap it for another pick. You keep your Nope.</small>`:''}
    <div class="mn-actions"><button class="pass" id="skip" ${s.nope?'':'disabled'}>${s.nope?'Use my Nope':'Nope used'}</button>
-   ${s.host?'<button id="watched">Watched</button>':''}</div>`:'<h1>That’s a wrap.</h1>';
- screen.innerHTML+=`<p>${s.watched} watched · ${s.reports[0].hits} of 40 discoveries were marked unseen by everyone with at least 80% yes.</p>`;
- if(!s.film)return;
+   ${s.host?'<button id="watched">Watched</button>':''}</div>
+   <p>${s.watched} watched</p>`;
+ if(s.discovery)el('familiar').onclick=()=>send({action:'seen',title,seen:!s.seenByMe});
  loadPosters(screen);
  el('skip').onclick=()=>confirm('Spend your only Nope?','Everyone skips this film for the rest of the trip.',{action:'nope',title:s.film.title});
- if(s.host)el('watched').onclick=()=>confirm('Mark as watched?','Reveal the next pick for everyone.',{action:'watched',title:s.film.title});
+ if(s.host)el('watched').onclick=()=>confirm('Mark as watched?',s.discovery&&s.watched===4?'Finish movie night for everyone.':'Reveal the next pick for everyone.',{action:'watched',title:s.film.title});
 }
 function show(to){
  if(writing)return;
@@ -222,7 +258,7 @@ function render(enter){
  if(s.phase==='nominate')nominations(s);
  else if(s.phase==='vote'){
    if(s.paused)screen.innerHTML='<h1>Voting paused</h1><p>Your votes are saved. Voting resumes when the host reopens this round.</p>';
-   else deck(screen,s,{send,ask,seen});
+   else deck(screen,s,{send,ask});
  }else watch(s);
 }
 send();

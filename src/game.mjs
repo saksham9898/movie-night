@@ -1,54 +1,12 @@
-// All trip sizes use the same recommendation and selection rules.
-const movies = FILMS;
 const size=20, rounds=3;
 const mean=a=>a.reduce((v,x)=>v+x,0)/Math.max(1,a.length);
-const top=a=>mean(a.sort((a,b)=>b-a).slice(0,3));
-const similarity=makeSimilarity(movies);
-const positions=POSITIONS;
-function discover(s){
-  const used=s.rounds.flat();
-  const pool=movies.map((_,i)=>i).filter(i=>!used.includes(i)).map(i=>{
-    const sim=used.map(k=>similarity(i,k));
-    const profile=s.players.map(p=>{
-      const yes=[],no=[];
-      used.forEach((k,j)=>{
-        const v=p.votes[k];
-        if(v.value===1)yes.push(sim[j]);
-        if(v.value===-1&&!v.fatigue)no.push(sim[j]);
-      });
-      return top(yes)-.5*top(no);
-    });
-    const avg=mean(profile);
-    const group=avg-.5*Math.sqrt(mean(profile.map(x=>(x-avg)**2)));
-    const fit=Math.max(0,Math.min(1,(group+.5)/1.5));
-    return {i,relevance:.7*fit+.15*(movies[i].quality??.5)+.15*(movies[i].novelty??.5),
-            overlap:0, familiarity:Math.max(...sim)};
-  });
-  const batch=[];
-  while(batch.length<size){
-    const score=x=>.8*x.relevance-.2*x.overlap-(batch.length>=18?.35*x.familiarity:0);
-    const best=pool.reduce((a,b)=>score(a)>=score(b)?a:b);
-    batch.push(best.i);
-    pool.splice(pool.indexOf(best),1);
-    for(const x of pool)x.overlap=Math.max(x.overlap,similarity(x.i,best.i));
-  }
-  return batch;
-}
-function rank(s){
-  const items=s.rounds.flat().map(i=>{
-    const vs=s.players.map(p=>p.votes[i]);
-    return {i,no:vs.filter(v=>v.value<0).length,yes:vs.filter(v=>v.value>0).length,
-            seen:vs.filter(v=>v.seen).length};
-  });
-  s.hits=items.slice(size).filter(x=>!x.seen && x.yes>=.8*s.players.length).length;
-  return items.sort((a,b)=>a.no-b.no||b.yes-a.yes||a.seen-b.seen||
-         movies[a.i].title.localeCompare(movies[b.i].title)).map(x=>x.i);
-}
+const {movie,similarity,picks}=engine;
+const filmInfo=i=>i==null?undefined:movie(i).info;
 class Invalid extends Error{}
 function check(ok,message){if(!ok)throw new Invalid(message)}
 function player(name,token){
   check(typeof name==='string'&&name.trim().length>0&&name.trim().length<=26,'Enter a name up to 26 characters.');
-  return {name:name.trim(),token,votes:{},pick:null,nope:true};
+  return {name:name.trim(),token,votes:{},picks:[],nope:true};
 }
 function next(s,batch){
   s.phase='vote';
@@ -76,7 +34,7 @@ function reset(s,p,b){
   }
   check(s.rounds.length>0,'Voting has not started yet.');
   check(b.scope==='round'||b.scope==='voting','Unknown reset option.');
-  const players=s.players.map(x=>({...player(x.name,x.token),pick:x.pick}));
+  const players=s.players.map(x=>({...player(x.name,x.token),picks:picks(x)}));
   const fresh={epoch,capacity:s.capacity,players,phase:'nominate',rounds:[],watched:0};
   if(b.scope==='round'){
     fresh.rounds=s.rounds.slice(0,-1);
@@ -88,22 +46,29 @@ function reset(s,p,b){
   return fresh;
 }
 function apply(s,p,b){
-  const host=p===s.players[0], film=movies.findIndex(m=>m.title===b.title);
+  const host=p===s.players[0];
+  const current=b.action==='undo'?p.undo:s.phase==='watch'?s.queue[0]:p.deck?.[0];
+  const film=current!=null&&filmInfo(current).title===b.title?current:-1;
   switch(b.action){
-    case 'nominate':
-      check(s.phase==='nominate'&&film>=0,'Nominations are closed or film unavailable.');
-      p.pick=film;break;
+    case 'nominate':case 'remove':{
+      const id=engine.idFor(b.title);
+      check(s.phase==='nominate'&&id>=0,'Nominations are closed or film unavailable.');
+      const list=picks(p);
+      p.picks=b.action==='remove'?list.filter(x=>x!==id):list.includes(id)?list:[...list,id];
+      delete p.pick;
+      break;
+    }
     case 'start':
       check(host&&s.phase==='nominate'&&s.players.length===s.capacity,'Wait for everyone to join.');
-      next(s,[...new Set([...s.players.map(x=>x.pick).filter(i=>i!==null),...movies.map((_,i)=>i)])].slice(0,size));
+      next(s,engine.select(s));
       break;
     case 'pause': case 'resume':
       check(host && s.phase==='vote' && b.round===s.rounds.length,'Only the host can change this round.');
       s.paused=b.action==='pause';break;
     case 'release':
       check(host && s.phase==='intermission' && b.round===s.rounds.length,'Wait for all ballots and the host.');
-      if(s.rounds.length<rounds)next(s,discover(s));
-      else {s.phase='watch';s.queue=rank(s)}
+      if(s.rounds.length<rounds)next(s,engine.select(s));
+      else {s.phase='watch';s.queue=engine.select(s,true);s.discovery=true;s.seenBy=[]}
       break;
     case 'undo':
       check(s.phase==='vote'&&!s.paused&&p.deck.length&&p.undo===film,'That vote is locked.');
@@ -119,11 +84,19 @@ function apply(s,p,b){
         s.phase='intermission';
       }
       break;
-    case 'nope': case 'watched':
+    case 'seen': case 'nope': case 'watched':
       check(s.phase==='watch'&&film===s.queue[0],'The group has already moved on.');
-      if(b.action==='nope'){check(p.nope,'You already spent your Nope.');p.nope=false}
+      if(b.action==='seen'){
+        check(s.discovery&&typeof b.seen==='boolean','Invalid seen flag.');
+        const who=s.players.indexOf(p);
+        s.seenBy=s.seenBy.filter(x=>x!==who);
+        if(b.seen)s.seenBy.push(who);
+        if(s.seenBy.length*2<s.players.length)break;
+      }else if(b.action==='nope'){check(p.nope,'You already spent your Nope.');p.nope=false}
       else{check(host,'Only the host can mark a movie watched.');s.watched++}
-      s.queue.shift();if(!s.queue.length)s.phase='done';break;
+      s.queue.shift();s.seenBy=[];
+      if(!s.queue.length||(s.discovery&&s.watched>=5)){s.queue=[];s.phase='done'}
+      break;
     default:throw new Invalid('Unknown action.');
   }
 }
@@ -135,14 +108,12 @@ function layout(ids){
   const names=groups.map(group=>{
     const freq=new Map();
     for(const i of group){
-      for(const k of ['genres','style','themes']){
-        for(const t of movies[i][k].split(' '))if(t)freq.set(t,(freq.get(t)||0)+1);
-      }
+      for(const t of filmInfo(i).genres.split(' '))if(t)freq.set(t,(freq.get(t)||0)+1);
     }
     return [...freq].sort((a,b)=>b[1]-a[1]).slice(0,2).map(([t])=>t).join(' · ');
   });
   const dots=ids.map((id,j)=>({
-    name:movies[id].title, pos:positions[id], group:groups.findIndex(g=>g.includes(id)),
+    name:filmInfo(id).title, pos:movie(id).pos, group:groups.findIndex(g=>g.includes(id)),
     near:ids.map((k,i)=>({i,sim:i===j?0:similarity(id,k)}))
       .filter(x=>x.sim>0).sort((a,b)=>b.sim-a.sim).slice(0,3).map(x=>x.i)
   }));
@@ -173,8 +144,9 @@ function view(s,p){
   const out={epoch:s.epoch??0,name:p.name,host:p===s.players[0],phase:s.phase,round:s.rounds.length,
     people:s.capacity,joined:s.players.length,nope:p.nope};
   if(s.phase==='nominate'){
-    return {...out,options:movies.map(x=>x.title).sort(),pick:movies[p.pick]?.title,
-      nominated:s.players.filter(x=>x.pick!==null).length,names:s.players.map(x=>x.name)};
+    const titles=picks(p).map(i=>filmInfo(i).title);
+    return {...out,picks:titles,pick:titles[0],names:s.players.map(x=>x.name),
+      nominated:s.players.filter(x=>picks(x).length).length};
   }
   const voting=s.phase==='vote';
   if(voting||s.phase==='intermission'){
@@ -183,11 +155,18 @@ function view(s,p){
     out.finished=s.players.filter(x=>!x.deck.length).length;
     if(out.host)out.progress=s.players.map(x=>({name:x.name,count:size-x.deck.length}));
     if(voting&&!s.paused&&p.deck.length){
-      out.film=movies[p.deck[0]];
-      out.upcoming=p.deck.slice(1,3).map(i=>movies[i]);
-      out.undo=movies[p.undo]?.title;
+      out.film=filmInfo(p.deck[0]);
+      out.upcoming=p.deck.slice(1,3).map(filmInfo);
+      out.undo=filmInfo(p.undo)?.title;
     }
-  }else Object.assign(out,{film:movies[s.queue[0]],watched:s.watched,reports:[{hits:s.hits}]});
+   }else{
+    const i=s.queue[0];
+    Object.assign(out,{film:filmInfo(i),watched:s.watched,discovery:!!s.discovery});
+    if(s.discovery&&i!=null){
+      out.seenByMe=s.seenBy.includes(s.players.indexOf(p));
+      out.because=engine.reason(s,p,i);
+    }
+  }
   const shared=out.round-Number(voting);
   out.maps=[];
   if(voting&&!p.deck.length)out.maps.push(profile(s,p,out.round,false));
@@ -233,6 +212,10 @@ export async function api(req,store,hostEmail){
         return json(fresh.players?view(fresh,fresh.players[0]):{phase:'setup',epoch:fresh.epoch});
       }
       if(!p&&b.action!=='join')return json({phase:'join',epoch,open:s.phase==='nominate'&&s.players.length<s.capacity});
+      if(b.action==='search'){
+        check(s.phase==='nominate'&&typeof b.query==='string','Search is closed.');
+        return json({results:engine.search(b.query)});
+      }
       if(!b.action||(p&&b.action==='join'))return json(view(s,p));
       if(b.action==='join'){
         check(s.phase==='nominate'&&s.players.length<s.capacity,'Trip is full or voting has started.');

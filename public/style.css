@@ -197,3 +197,33 @@ dialog[open]{box-sizing:border-box;max-height:90dvh}
 #typeReset{display:block;color:var(--paper)}
 #resetWord{box-sizing:border-box;width:100%;margin:8px 0 4px;padding:12px;color:var(--paper);background:#081915;border:1px solid #9eb6aa;border-radius:10px;font:1rem system-ui}
 #resetWord:focus{outline:2px solid var(--mint)}
+
+/* Keep the hints outside the moving ticket and reserve their space. */
+#screening-room .mn-guide{pointer-events:none;visibility:hidden;display:grid;gap:2px;font-size:13px;color:#a2bdb2;text-align:center;line-height:1.35}
+#screening-room .guiding .mn-guide{visibility:visible}
+#screening-room .mn-guide div{display:grid;grid-template-columns:repeat(3,1fr)}
+#screening-room .mn-guide small{font:500 10px/1.4 ui-monospace,monospace;text-transform:uppercase;letter-spacing:1.2px}
+#screening-room .mn-guide span{justify-self:center;padding:0 2px;border-bottom:2px solid transparent}
+#screening-room .mn-guide .active{color:var(--mint);text-shadow:0 0 17px #a8ffd398}
+#screening-room .mn-guide span:first-child.active{color:#ffae91}
+#screening-room .mn-guide .ready{border-color:currentColor}
+#screening-room .mn-stack{margin:10px 0 23px}
+#screening-room .mn-track{margin-bottom:5px}
+#screening-room .mn-hint{margin:0}
+#screening-room .mn-aim{text-align:center;color:var(--mint);font-size:13px}
+#screening-room #hits:empty,#screening-room #saved:empty{display:none}
+#screening-room #hits{max-height:40svh;overflow:auto;overscroll-behavior:contain}
+#screening-room #hits button{width:100%;display:flex;align-items:center;justify-content:space-between;text-align:left;background:transparent;border-bottom:1px solid var(--line);padding:10px 4px;font-size:15px;gap:6px;overflow-wrap:anywhere}
+#screening-room #hits small{display:block;margin-top:3px}
+#screening-room #hits strong{font-size:15px;color:var(--mint)}
+#screening-room #saved{max-height:26svh;overflow:auto;display:flex;gap:6px;flex-wrap:wrap}
+#screening-room #saved button{border-radius:20px;padding:7px 12px;color:var(--mint);overflow-wrap:anywhere}
+#screening-room #familiar{margin:14px 0 6px}
+#screening-room #familiar[aria-pressed=true]{background:var(--paper);color:var(--bg)}
+#screening-room .rule{display:block;text-align:center}
+#screening-room details.credits{font-size:12px;color:var(--faint);text-align:center;margin:10px auto;max-width:38em}
+.credits a{color:inherit}.credits summary{cursor:pointer}.credits img{width:54px;margin:8px auto;display:block}
+@media(max-height:780px){#screening-room .mn-stack .poster{height:27svh}}
+#screening-room .mn-back>.mn-ticket{visibility:hidden}
+#screening-room .mn-guide{transition:opacity .15s;opacity:0}
+#screening-room .guiding .mn-guide{opacity:1}

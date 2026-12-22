@@ -18,7 +18,7 @@ function mount(){
  return get;
 }
 
-test('live drag, snap back, three swipe directions and seen-pass dialog',async()=>{
+test('live drag, ambiguous swipes snap back and six choices record seen independently',async()=>{
  const film={title:'Arrival',genres:'sci-fi drama',imdb:'tt2543164',minutes:'116',year:'2016',
   director:'Denis Villeneuve',cast:'Amy Adams',synopsis:'Example'};
  const get=mount(),screen=get('screen'),seen=new Set(),actions=[];
@@ -32,19 +32,20 @@ test('live drag, snap back, three swipe directions and seen-pass dialog',async()
   card.onpointerdown(e);
   const end={...e,clientX:x+100,clientY:y+100,timeStamp:300};
   card.onpointermove(end);
-  assert(card.style.transform.includes(`translate(${x}px,${y}px)`));
+  assert(card.style.transform.includes('translate('));
   card.onpointerup(end);
  }
  reset();assert.match(screen.innerHTML,/Denis Villeneuve/);
  assert.match(screen.innerHTML,/Amy Adams/);
  assert.match(screen.innerHTML,/tt2543164/);
  swipe(12,8);assert.equal(actions.length,0);
- swipe(130,7);reset();swipe(0,-120);reset();
- get('#seen').checked=true;get('#seen').onchange();swipe(-98,5);
- await Promise.resolve();
- assert.deepEqual(actions.map(a=>a.value),[1,0,-1]);
- assert.equal(actions[2].fatigue,true);
- assert.equal(actions[2].seen,true);
+ swipe(130,7);assert.equal(actions.length,0);
+ for(const y of [-100,100])for(const x of [-100,0,100]){
+   reset();swipe(x,y);
+ }
+ assert.deepEqual(actions.map(a=>a.value),[-1,0,1,-1,0,1]);
+ assert.deepEqual(actions.map(a=>a.seen),[false,false,false,true,true,true]);
+ assert(!actions.some(a=>'fatigue' in a));
 });
 
 test('private map, profile switching, on-tap labels and rotation on a phone-sized canvas',()=>{

@@ -1,0 +1,179 @@
+// All data and scores stay in the Worker. A search returns only a few matches.
+export function fold(s){
+  return s.normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g,'').replace(/[^\p{L}\p{N}\p{M}]/gu,'');
+}
+export function makeEngine(legacy,lookup,seeds,gems,read){
+  const cache=new Map(), clamp=x=>Math.max(0,Math.min(1,x));
+  const avg=a=>a.reduce((n,x)=>n+x,0)/Math.max(1,a.length);
+  function movie(i){
+    if(cache.has(i))return cache.get(i);
+    const [title,year,imdb,language,minutes,genres,director,cast,synopsis,q,pop,n,role,encoded,pos]=read(i);
+    const info={title,year,imdb,language,minutes,genres,director,cast,synopsis,...legacy[i]};
+    const vec=Float32Array.from({length:72},(_,k)=>{
+      const x=encoded?encoded.charCodeAt(k)-64:0;
+      return x*Math.abs(x)/784;
+    });
+    const row={info,pos,role,vec,quality:clamp((q-660)/110),fame:pop/100,
+      ratings:n,support:n/(n+120),tags:info.genres.split(' '),key:fold(title.replace(/ \(\d{4}\)$/,''))};
+    if(cache.size>=3600)cache.delete(cache.keys().next().value);
+    cache.set(i,row);
+    return row;
+  }
+  function search(query){
+    const term=fold(query.slice(0,100));
+    if(!term)return [];
+    const hits=[];
+    for(let i=0;i<lookup.length;i++){
+      const k=lookup[i].indexOf(term);
+      if(k>=0)hits.push({i,priority:lookup[i].startsWith(term+'|')?0:k===0?1:2});
+    }
+    return hits.sort((a,b)=>a.priority-b.priority).slice(0,14).map(({i})=>{
+      const {title,year,language,director}=movie(i).info;
+      return {id:i,title,year,language,director};
+    });
+  }
+  function idFor(title){
+    if(typeof title!=='string'||title.length>400)return -1;
+    const key=fold(title)+'|';
+    return lookup.findIndex((x,i)=>x.startsWith(key)&&movie(i).info.title===title);
+  }
+  function compare(a,b){
+    let ratings=0,story=0,common=0;
+    for(let j=0;j<32;j++)ratings+=a.vec[j]*b.vec[j];
+    for(let j=32;j<72;j++)story+=a.vec[j]*b.vec[j];
+    for(const t of a.tags)if(b.tags.includes(t))common++;
+    const genres=common/Math.sqrt(a.tags.length*b.tags.length);
+    const director=a.info.director&&a.info.director===b.info.director?1:0;
+    // Transfer unreliable MovieLens weight to plot and genre evidence.
+    const w=.45*Math.sqrt(a.support*b.support);
+    return clamp(w*ratings+(.715-.7*w)*story+(.245-.3*w)*genres+.04*director);
+  }
+  const similarity=(i,j)=>i===j?1:compare(movie(i),movie(j));
+  const picks=p=>p.picks??(p.pick==null?[]:[p.pick]);
+  function nominated(s,used){
+    // Rotate the first turn across rounds. One suggestion per player per pass.
+    const chosen=[], blocked=new Set(used.map(i=>movie(i).key));
+    const lists=s.players.map(p=>picks(p).values());
+    let active=true;
+    while(active&&chosen.length<4){
+      active=false;
+      for(let j=0;j<lists.length&&chosen.length<4;j++){
+        const list=lists[(j+s.rounds.length*4)%lists.length];
+        for(const i of list){
+          const m=movie(i);
+          if(!m.info.language||blocked.has(m.key))continue;
+          blocked.add(m.key);chosen.push(i);active=true;break;
+        }
+      }
+    }
+    return chosen;
+  }
+  // Keep the strongest local evidence, with shrinkage for weak matches.
+  function score(m,history,ballots){
+    const neighbors=[];
+    for(let j=0;j<history.length;j++){
+      const sim=compare(m,history[j]);
+      if(sim<=.05||(neighbors.length===7&&sim<=neighbors[6].sim))continue;
+      const item={j,sim,weight:sim*sim};
+      let k=neighbors.length;
+      while(k&&neighbors[k-1].sim<sim)k--;
+      neighbors.splice(k,0,item);
+      if(neighbors.length>7)neighbors.pop();
+    }
+    let sum=0,low=1,familiarity=0;
+    for(const {votes,baseSeen} of ballots){
+      let like=0,weight=.18,seen=0,total=.45;
+      for(const {j,weight:w} of neighbors){
+        const v=votes[j];
+        if(!v.fatigue){
+          like+=w*v.value*(v.seen?1:.58);
+          weight+=w;
+        }
+        seen+=w*(Number(v.seen)-baseSeen);
+        total+=w;
+      }
+      const fit=like/weight;
+      sum+=fit;
+      low=Math.min(low,fit);
+      familiarity+=clamp(.58*m.fame+.42*baseSeen+.42*seen/total);
+    }
+    return {fit:.68*sum/ballots.length+.32*low,known:familiarity/ballots.length};
+  }
+  function select(s,final=false){
+    const used=s.rounds.flat(),history=used.map(movie);
+    const ballots=s.players.map(p=>{
+      const votes=used.map(i=>p.votes[i]);
+      return {votes,baseSeen:avg(votes.map(v=>Number(v.seen)))};
+    });
+    const chosen=final?[]:nominated(s,used);
+    // Deliberately cross eras and genres before the first taste evidence.
+    if(!used.length&&!final){
+      const opening=['Inception','The Hangover','The Godfather','3 Idiots','Get Out','Titanic','Coco',
+        'Mad Max: Fury Road','Dilwale Dulhania Le Jayenge','Knives Out','The Matrix','Whiplash',
+        'The Truman Show','Zindagi Na Milegi Dobara','The Dark Knight','La La Land','Alien','Dangal',
+        'The Grand Budapest Hotel','The Shawshank Redemption','Arrival','Shrek','Pulp Fiction','Toy Story',
+        'Sholay','Andhadhun','PK','Kabhi Khushi Kabhie Gham'];
+      const preferred=opening.map(idFor).filter(i=>i>=0&&movie(i).role==='seed');
+      for(const i of preferred){
+        const lang=movie(i).info.language;
+        if(chosen.filter(j=>movie(j).info.language===lang).length>=(lang==='hi'?4:16))continue;
+        if(!chosen.includes(i))chosen.push(i);
+        if(chosen.length===20)return chosen;
+      }
+    }
+    const excluded=new Set(history.concat(chosen.map(movie)).map(m=>m.key));
+    const pool=[];
+    for(const i of final?gems:seeds){
+      const m=movie(i);
+      if(excluded.has(m.key))continue;
+      // Screen out thinly rated releases, serial installments and filmed shows.
+      if(final&&m.info.language==='en'&&m.ratings<200)continue;
+      if(final&&m.info.language==='hi'&&m.ratings<6)continue;
+      if(final&&/(\b(part|chapter|episode)\s+(\d+|[ivx]+)\b| (II|III|IV|[2-9])$|stadium tour|doctor who:|whole bloody affair|primal: tales|live at|bo burnham|mission: impossible|scooby|barbie:|concert|\b(II|III|IV):)/i.test(m.info.title))continue;
+      const {fit,known}=score(m,history,ballots);
+      const trust=Math.min(1,m.ratings/(m.info.language==='en'?1000:20));
+      const value=final ? .65*fit+.22*m.quality+.08*trust-.23*known : .30*fit+.20*m.quality+.42*m.fame;
+      pool.push({i,m,value,overlap:0});
+    }
+    let added=0;
+    const decades=new Map();
+    // Five picks, a replacement for each possible veto and spare unseen choices.
+    const limit=final?10+s.players.length:20;
+    while(chosen.length<limit){
+      while(added<chosen.length){
+        const recent=movie(chosen[added++]);
+        const decade=Math.floor(recent.info.year/10);
+        decades.set(decade,(decades.get(decade)||0)+1);
+        for(const x of pool)x.overlap=Math.max(x.overlap,compare(x.m,recent));
+      }
+      const hindi=chosen.filter(i=>movie(i).info.language==='hi').length;
+      let best=null,high=-Infinity;
+      for(const x of pool){
+        const hi=x.m.info.language==='hi';
+        if(excluded.has(x.m.key))continue;
+        if(hi&&hindi>=(final?Math.floor(chosen.length/5)+1:4))continue;
+        const bonus=hi&&hindi<Math.floor((chosen.length+1)/5)?(final ? .12 : 1):0;
+        const era=decades.get(Math.floor(x.m.info.year/10))||0;
+        const rating=x.value+bonus-Math.min(4,era)*(final ? .028 : .021)-(final ? .29 : .40)*x.overlap;
+        if(rating>high){best=x;high=rating}
+      }
+      if(!best)break;
+      chosen.push(best.i);excluded.add(best.m.key);
+    }
+    return chosen;
+  }
+  function reason(s,p,i){
+    const liked=s.rounds.flat().filter(j=>p.votes[j]?.value===1);
+    const close=liked.map(j=>({j,sim:similarity(j,i)})).filter(x=>x.sim>.26).sort((a,b)=>b.sim-a.sim);
+    const target=movie(i);
+    for(const {j} of close){
+      const source=movie(j);
+      const genre=source.tags.find(tag=>target.tags.includes(tag));
+      if(source.info.director&&target.info.director===source.info.director)
+        return 'You liked '+source.info.title+'. Both films were directed by '+source.info.director+'.';
+      if(genre)return 'You liked '+source.info.title+'. Both films are tagged '+genre+'.';
+    }
+    return close.length?'Your closest match among the films you liked is '+movie(close[0].j).info.title+'.':'';
+  }
+  return {movie,similarity,picks,search,idFor,select,reason};
+}
