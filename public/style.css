@@ -21,15 +21,16 @@
 #screening-room .space{border-radius:17px;overflow:hidden;background:radial-gradient(ellipse at 46% 42%,#142f2a,#081915 80%)}
 #screening-room canvas{display:block;width:100%;height:clamp(340px,83cqw,425px);touch-action:none;cursor:grab}
 #screening-room canvas:active{cursor:grabbing}
+#screening-room canvas:focus-visible{outline:2px solid var(--mint);outline-offset:-3px;border-radius:17px}
 #screening-room .toolrow{padding:0 10px 10px 14px}
 #screening-room .toolrow button{min-width:35px;font-size:18px;font-weight:400}
 #screening-room .toolrow #fs-fit{font-size:12px}
 #screening-room .legend{display:flex;align-items:center;justify-content:center;gap:18px;color:#dfebe4;font-size:12px;margin:12px 0}
 #screening-room .legend i{width:9px;height:9px;display:inline-block;border-radius:50%;margin-right:6px}
-#screening-room #fs-summary{color:#ebeee7;font-size:14px;padding-bottom:13px;border-bottom:1px solid var(--line)}
-#screening-room .pick{margin:12px 0;gap:8px}
-#screening-room #fs-film{font:normal 19px Georgia,serif;min-width:0;flex:1;border-radius:8px;width:0}
-#screening-room #fs-vote{font-size:13px;white-space:nowrap}
+#screening-room #fs-summary{color:#ebeee7;font-size:14px;line-height:1.5}
+#screening-room .pick{padding-top:14px;border-top:1px solid var(--line);margin:12px 0 6px;gap:6px 14px;flex-wrap:wrap}
+#screening-room #fs-film{font:normal 1.4rem/1.2 Georgia,serif;min-width:0;flex:1 1 11rem;margin:0;overflow-wrap:anywhere}
+#screening-room #fs-vote{font-size:14px;font-weight:600;white-space:nowrap}
 @container(max-width:423px){
  #screening-room section{padding:14px 11px 16px}
  #screening-room .bar button{padding:5px 8px;font-size:12px}

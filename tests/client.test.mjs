@@ -67,12 +67,34 @@ test('private map, profile switching, automatic labels and rotation on a phone-s
  map([snapshot],false);
  assert(get('#friends').hidden);
  assert(titles.length>=2);
+ assert.equal(get('#fs-film').textContent,'Alpha');
+ const tap=([clientX,clientY])=>{
+   const event={button:0,isPrimary:true,clientX,clientY,pointerType:'touch'};
+   cv.onpointerdown(event);cv.onpointerup(event);
+ };
+ const label=titles.find(([name])=>name!=='Alpha');
+ tap(label.slice(1));
+ assert.equal(get('#fs-film').textContent,label[0]);
+ const key=key=>cv.onkeydown({key,preventDefault(){}});
+ key('Home');key('ArrowRight');
+ assert.equal(get('#fs-film').textContent,'Beta');
+ assert.equal(get('#fs-vote').textContent,'You · Pass');
+ key('End');
+ assert.equal(get('#fs-film').textContent,'Gamma');
+ key('Home');
+ // The selected dot is drawn last. In on-tap mode, pick a different, unlabelled dot.
+ get('#fs-mode').onchange({target:{value:'On tap'}});
+ tap(drawn[0]);
+ assert.notEqual(get('#fs-film').textContent,'Alpha');
+ const selected=get('#fs-film').textContent;
+ get('#fs-mode').onchange({target:{value:'Auto'}});
  assert.equal(get('#fs-people').children.length,1);
  map([{...snapshot,friends:[{name:'Friend',interest:[-1]}],group:[0]}],false);
  assert(!get('#friends').hidden);
  const before=drawn;
  get('#fs-people').children[1].onclick();
  assert.deepEqual(drawn,before);
+ assert.equal(get('#fs-film').textContent,selected);
  assert.equal(get('#fs-vote').textContent,'Low interest');
  get('#fs-mode').onchange({target:{value:'On tap'}});
  assert.equal(titles.length,1);

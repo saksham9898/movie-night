@@ -1,16 +1,16 @@
 // Render only the snapshots that the current voter is entitled to see.
 export function tasteMap(root){
  const q=s=>root.querySelector(s),canvas=q('canvas'),ctx=canvas.getContext('2d');
- const choice=q('#fs-film'),history=q('#history'),pi=Math.PI;
+ const history=q('#history'),pi=Math.PI;
  const colors=['#ff967e','#b7cde5','#8ef7bf'],votes=['Pass','Fine by me','Yes'],bands=['Low interest','Mixed','High interest'];
  const clamp=(a,x,b)=>Math.max(a,Math.min(x,b));
  let n=0,who=0,sel=0,w=0,h=0,zoom=1,yaw=.62,tilt=.54,auto=true,visible=[],tags=[],hover=null,prior=new Map(),drag=null;
- let films=[],map,profiles=[],snapshots=[],arrival=1,frame;
+ let films=[],alphabetical=[],map,profiles=[],snapshots=[],arrival=1,frame;
  const nearby=i=>films[i].near.map(j=>films[j]);
  const grade=p=>who===0?map.mine[p.i]:profiles[who].interest[p.group];
  function details(){
   const p=films[sel],i=grade(p)+1;
-  choice.value=String(sel);
+  q('#fs-film').textContent=p.name;
   q('#fs-vote').textContent=who===0?'You · '+votes[i]:bands[i];
   q('#fs-vote').style.color=colors[i];
   const group=films.filter(f=>f.group===p.group);
@@ -21,7 +21,8 @@ export function tasteMap(root){
   q('.legend').innerHTML=[2,1,0].map(j=>`<span><i style="background:${colors[j]}"></i>${(who===0?votes:bands)[j]}</span>`).join('');
   const near=nearby(sel);
   q('.scales').textContent=near.length?'Similar films · '+near.map(f=>f.name).join(', '):'';
-  canvas.setAttribute('aria-label',n+' movies by similarity. '+p.name+' selected. '+q('#fs-vote').textContent);
+  canvas.setAttribute('aria-valuenow',String(alphabetical.indexOf(p)+1));
+  canvas.setAttribute('aria-valuetext',p.name+' · '+q('#fs-vote').textContent);
  }
  function show(snapshot,animate=false){
   if(!map||snapshot.round!==map.round){who=0;zoom=1;sel=0;prior.clear()}
@@ -45,7 +46,8 @@ export function tasteMap(root){
     const b=document.createElement('button');
     b.textContent=profile.name;b.onclick=()=>switchProfile(i);people.append(b);
   });
-  choice.replaceChildren(...films.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(p=>new Option(p.name,p.i)));
+  alphabetical=films.slice().sort((a,b)=>a.name.localeCompare(b.name));
+  canvas.setAttribute('aria-valuemax',String(n));
   cancelAnimationFrame(frame);
   arrival=animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches?0:1;
   hover=null;resize();switchProfile(who);
@@ -179,6 +181,14 @@ export function tasteMap(root){
  q('#fs-plus').onclick=()=>{zoom=Math.min(2.6,zoom+.4);draw()};
  q('#fs-sub').onclick=()=>{zoom=Math.max(1,zoom-.4);draw()};
  q('#fs-fit').onclick=fit;
- choice.onchange=()=>{sel=Number(choice.value);hover=null;details();draw()};
+ canvas.onkeydown=e=>{
+  if(!n||drag||e.altKey||e.ctrlKey||e.metaKey)return;
+  const index=alphabetical.indexOf(films[sel]);
+  const keys={ArrowLeft:index-1,ArrowDown:index-1,ArrowRight:index+1,ArrowUp:index+1,Home:0,End:n-1};
+  if(!Object.hasOwn(keys,e.key))return;
+  e.preventDefault();
+  sel=alphabetical[clamp(0,keys[e.key],n-1)].i;
+  hover=null;details();draw();
+ };
  return update;
 }
