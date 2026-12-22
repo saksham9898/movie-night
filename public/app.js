@@ -6,19 +6,29 @@ const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll
 const put=(id,value)=>el(id).textContent=value;
 const updateMap=tasteMap(el('maps'));
 const seen=new Set();
-let current,page='home',timer,writing=false,revision=0;
+let epoch,entryState,current,page='home',timer,writing=false,revision=0;
 
-function ask(title,detail,choices=['Confirm']){
+function ask(title,detail,choices=['Confirm'],hard=false){
+ const word=el('resetWord');
+ el('typeReset').hidden=!hard;
+ word.value='';
+ word.oninput=null;
+ dialog.classList.toggle('danger',hard);
  put('question',title);put('detail',detail);el('choices').replaceChildren();
  dialog.returnValue='';
  return new Promise(resolve=>{
    choices.forEach((text,i)=>{
     const b=document.createElement('button');b.textContent=text;
+    if(hard){
+      b.disabled=true;
+      word.oninput=()=>{b.disabled=word.value!=='RESET'};
+    }
     b.onclick=()=>dialog.close(String(i));el('choices').append(b);
    });
    el('cancel').onclick=()=>dialog.close('');
    dialog.onclose=()=>resolve(dialog.returnValue===''?null:Number(dialog.returnValue));
    dialog.showModal();
+   if(hard)word.focus();
  });
 }
 async function confirm(title,detail,action){
@@ -26,7 +36,7 @@ async function confirm(title,detail,action){
 }
 async function request(body){
  const res=await fetch('/api/trip',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
+   body:JSON.stringify({...body,epoch}),signal:AbortSignal.timeout(15000)});
  const data=await res.json();
  if(!res.ok)throw Error(data.detail||'Could not load Movie Night.');
  return data;
@@ -44,9 +54,19 @@ async function send(body={},delay=0){
   let [data]=await Promise.all([request(body),new Promise(resolve=>setTimeout(resolve,delay))]);
   if(seq!==revision)return false;
   put('error','');
+  // Drop all old UI, seen flags, gestures and map snapshots after any reset.
+  if(epoch!==undefined&&epoch!==(data.epoch??0)){
+    location.reload();
+    return true;
+  }
+  epoch=data.epoch??0;
   if(['setup','waiting','join'].includes(data.phase)){
+   const state=JSON.stringify(data);
+   if(entryState===state&&screen.children.length&&!el('retry'))return true;
+   entryState=state;
    current=null;entry(data);return true;
   }
+  entryState=null;
   const old=current;
   current=data;
   if(JSON.stringify(old)===JSON.stringify(data))return true;
@@ -70,7 +90,7 @@ async function send(body={},delay=0){
  }finally{
    if(seq===revision){
      writing=false;
-     if(el('waiting')||current&&current.phase!=='done')timer=setTimeout(()=>send(),failed&&body.action?200:4000);
+     timer=setTimeout(()=>send(),failed&&body.action?200:current?.phase==='done'?12000:4000);
    }
  }
 }
@@ -121,7 +141,27 @@ function nominations(s){
  el('start').disabled=s.joined<s.people;
  el('start').onclick=()=>confirm('Open round 1?','Nominations will close and everyone will receive their first 20 films.',{action:'start'});
 }
+async function resetGame(s,scope,label,detail){
+ const hard=scope==='hard';
+ const choice=await ask(label+'?',detail+' This cannot be undone.',[label],hard);
+ if(choice===null)return;
+ const confirmation=hard?el('resetWord').value:undefined;
+ await send({action:'reset',scope,phase:s.phase,round:s.round,confirmation});
+}
 function host(s){
+ const results=s.phase==='watch'||s.phase==='done';
+ el('roundControls').hidden=!s.progress;
+ el('restarts').hidden=!s.round;
+ const extra=results?' This also clears the reveal, watched count and vetoes.':'';
+ put('roundHelp','Clear everyone’s votes for round '+s.round+' and reopen the same 20 films in a new order.'+(s.round>1?' Earlier rounds stay intact.':'')+extra);
+ el('restartRound').onclick=()=>resetGame(s,'round','Restart round '+s.round,el('roundHelp').textContent);
+ el('restartVoting').onclick=()=>resetGame(s,'voting','Restart voting',el('votingHelp').textContent);
+ el('hardReset').onclick=()=>resetGame(s,'hard','Hard reset',el('hardHelp').textContent);
+ if(!s.progress){
+   put('phase',results?'Results':'Nominations');
+   put('head',results?'Voting complete':s.joined+' of '+s.people+' joined');
+   return;
+ }
  const ready=s.phase==='intermission',final=s.round===3;
  const release=final?'Reveal tonight’s pick':'Release round '+(s.round+1);
  put('phase',ready?'Intermission':s.paused?'Paused':'Voting open');
@@ -157,14 +197,14 @@ function show(to){
  page=to;render(false);
 }
 function render(enter){
- const s=current,canHost=s.host&&s.progress,complete=s.phase==='intermission'||(s.phase==='vote'&&s.count===20);
+ const s=current,canHost=s.host,complete=s.phase==='intermission'||(s.phase==='vote'&&s.count===20);
  if(page==='home'&&complete)page='maps';
  const nav=el('nav');
  nav.replaceChildren();
  function link(text,to){
   const b=document.createElement('button');b.textContent=text;b.onclick=()=>show(to);nav.append(b);
  }
- if(page!=='home'&&!complete)link(s.phase==='vote'?'Ballot':'Results','home');
+ if(page!=='home'&&!complete)link(s.phase==='nominate'?'Nominations':s.phase==='vote'?'Ballot':'Results','home');
  if(s.maps?.length&&page!=='maps')link('Taste maps','maps');
  if(canHost&&page!=='host')link('Host controls','host');
  put('who',s.name+(s.host?' · Host':'')+' · '+s.people+' people · Private ballot');

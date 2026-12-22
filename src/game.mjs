@@ -63,6 +63,30 @@ function next(s,batch){
     }
   }
 }
+// Advance the epoch on every reset so requests from old tabs cannot replay
+// against a reshuffled deck, even if the next film happens to be identical.
+function reset(s,p,b){
+  check(p===s.players[0],'Only the host can reset the game.');
+  check(b.phase===s.phase&&b.round===s.rounds.length,'The stage changed. Review the game before resetting.');
+  const epoch=(s.epoch??0)+1;
+  if(b.scope==='hard'){
+    check(b.confirmation==='RESET','Type RESET to confirm.');
+    // Overwrite all game data while keeping the row version monotonic.
+    return {epoch};
+  }
+  check(s.rounds.length>0,'Voting has not started yet.');
+  check(b.scope==='round'||b.scope==='voting','Unknown reset option.');
+  const players=s.players.map(x=>({...player(x.name,x.token),pick:x.pick}));
+  const fresh={epoch,capacity:s.capacity,players,phase:'nominate',rounds:[],watched:0};
+  if(b.scope==='round'){
+    fresh.rounds=s.rounds.slice(0,-1);
+    for(const id of fresh.rounds.flat()){
+      players.forEach((x,i)=>{x.votes[id]=s.players[i].votes[id]});
+    }
+    next(fresh,s.rounds.at(-1));
+  }
+  return fresh;
+}
 function apply(s,p,b){
   const host=p===s.players[0], film=movies.findIndex(m=>m.title===b.title);
   switch(b.action){
@@ -146,7 +170,7 @@ function profile(s,p,round,shared){
   return result;
 }
 function view(s,p){
-  const out={name:p.name,host:p===s.players[0],phase:s.phase,round:s.rounds.length,
+  const out={epoch:s.epoch??0,name:p.name,host:p===s.players[0],phase:s.phase,round:s.rounds.length,
     people:s.capacity,joined:s.players.length,nope:p.nope};
   if(s.phase==='nominate'){
     return {...out,options:movies.map(x=>x.title).sort(),pick:movies[p.pick]?.title,
@@ -181,23 +205,34 @@ export async function api(req,store,hostEmail){
     const owner=!!hostEmail && req.headers.get('oai-authenticated-user-email')?.toLowerCase()===hostEmail.toLowerCase();
     // Only this single record participates in the trip. Previous test rooms stay isolated.
     const room='main';
-    if(b.action==='setup'){
-      check(owner,'Only the site owner can open nominations.');
-      check(Number.isInteger(b.people)&&b.people>=2&&b.people<=12,'Choose 2–12 players.');
-      const p=player(b.name,token);
-      const s={players:[p],capacity:b.people,phase:'nominate',rounds:[],watched:0};
-      check(await store.insert(room,JSON.stringify(s)),'Movie Night has already been set up.');
-      return json(view(s,p));
-    }
     for(let attempt=0;attempt<16;attempt++){
       const row=await store.get(room);
-      if(!row){
-        check(!b.action,'Wait for the host to open nominations.');
-        return json({phase:owner?'setup':'waiting'});
+      const s=row?JSON.parse(row.payload):{};
+      const epoch=s.epoch??0;
+      if(b.action)check((b.epoch??0)===epoch,'The game was reset. Refresh to continue.');
+      const entry=()=>({phase:owner?'setup':'waiting',...(epoch?{epoch}:{})});
+      if(b.action==='setup'){
+        check(owner,'Only the site owner can open nominations.');
+        check(!s.players,'Movie Night has already been set up.');
+        check(Number.isInteger(b.people)&&b.people>=2&&b.people<=12,'Choose 2–12 players.');
+        const p=player(b.name,token);
+        const initial={epoch,players:[p],capacity:b.people,phase:'nominate',rounds:[],watched:0};
+        const payload=JSON.stringify(initial);
+        const saved=row?await store.update(room,row.version,payload):await store.insert(room,payload);
+        check(saved,'Movie Night has already been set up.');
+        return json(view(initial,p));
       }
-      const s=JSON.parse(row.payload);
+      if(!s.players){
+        check(!b.action,'Wait for the host to open nominations.');
+        return json(entry());
+      }
       let p=s.players.find(x=>x.token===token);
-      if(!p&&b.action!=='join')return json({phase:'join',open:s.phase==='nominate'&&s.players.length<s.capacity});
+      if(b.action==='reset'){
+        const fresh=reset(s,p,b);
+        check(await store.update(room,row.version,JSON.stringify(fresh)),'The game changed. Review it before resetting.');
+        return json(fresh.players?view(fresh,fresh.players[0]):{phase:'setup',epoch:fresh.epoch});
+      }
+      if(!p&&b.action!=='join')return json({phase:'join',epoch,open:s.phase==='nominate'&&s.players.length<s.capacity});
       if(!b.action||(p&&b.action==='join'))return json(view(s,p));
       if(b.action==='join'){
         check(s.phase==='nominate'&&s.players.length<s.capacity,'Trip is full or voting has started.');

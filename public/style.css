@@ -182,3 +182,18 @@ dialog button{margin-top:10px;background:#213a33;color:var(--paper)}
  #screening-room .mn-hint{margin-top:6px}
 }
 @media(prefers-reduced-motion:reduce){#screening-room *{transition:none!important}}
+
+#screening-room #resets{margin-top:24px;border-top:1px solid var(--line);font-size:1rem}
+#resets summary{padding:15px 0;cursor:pointer;font-weight:600;color:var(--paper)}
+#resets summary::marker{color:var(--mint)}
+#screening-room #resets button{width:100%;min-height:46px;padding:10px 14px;font:600 1rem system-ui}
+#resets p{margin:8px 0 18px;color:#c3d7ca;line-height:1.45}
+#danger{border:1px solid #89594b;border-radius:15px;padding:16px;background:#2e2522}
+#danger h3{margin:0;color:#ffae94;font:normal 1.5rem Georgia,serif}
+#danger p{color:#f1d6ca}
+#screening-room #hardReset,dialog.danger #choices button{color:#33160e;background:#ffab91}
+dialog.danger #choices button:disabled{opacity:.44}
+dialog[open]{box-sizing:border-box;max-height:90dvh}
+#typeReset{display:block;color:var(--paper)}
+#resetWord{box-sizing:border-box;width:100%;margin:8px 0 4px;padding:12px;color:var(--paper);background:#081915;border:1px solid #9eb6aa;border-radius:10px;font:1rem system-ui}
+#resetWord:focus{outline:2px solid var(--mint)}

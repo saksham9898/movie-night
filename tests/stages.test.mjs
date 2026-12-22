@@ -138,3 +138,147 @@ test('worker serves the same client modules and styles as the static site',async
    assert.equal(await response.text(),readFileSync('public/'+file,'utf8'));
  }
 });
+
+function readGame(db){
+ return JSON.parse(db.prepare("SELECT payload FROM movie_trips WHERE id='main'").get().payload);
+}
+function resetRequest({phase,round,epoch},scope){
+ return {action:'reset',phase,round,epoch,scope};
+}
+async function finishBallots(call){
+ for(let i=0;i<3;i++){
+  let s=await call(i);
+  while(s.film&&s.phase==='vote'){
+   s=await call(i,{action:'vote',title:s.film.title,value:i-1,epoch:s.epoch,seen:i===1});
+  }
+ }
+ const completed=await call(0);
+ assert.equal(completed.phase,'intermission');
+ return completed;
+}
+
+test('hard reset requires the host and exact confirmation, clears the record and allows fresh setup',async t=>{
+ const {call,setup,db}=fixture(t);
+ await call(0,setup);
+ await call(1,{action:'join',name:'Guest'});
+ const original=await call(0,{action:'nominate',title:'Coherence'});
+ const request=resetRequest(original,'hard');
+ const confirmed={...request,confirmation:'RESET'};
+ for(const i of [1,2])await call(i,confirmed,400);
+ for(const confirmation of [undefined,'reset',' RESET','RESE',true])await call(0,{...request,confirmation},400);
+ for(const scope of ['round','voting'])await call(0,{...request,scope},400);
+ assert.deepEqual(await call(0),original);
+ assert.deepEqual(await call(0,confirmed),{phase:'setup',epoch:1});
+ assert.deepEqual(readGame(db),{epoch:1});
+ assert.equal((await call(1)).phase,'waiting');
+ await call(1,{...setup,epoch:1},400);
+ await call(0,setup,400);
+ const fresh=await call(0,{...setup,epoch:1,people:2});
+ assert.equal(fresh.host,true);
+ assert.equal(fresh.nominated,0);
+ assert.equal(fresh.joined,1);
+ await call(0,confirmed,400);
+ assert.equal((await call(1)).phase,'join');
+ await call(1,{action:'join',name:'Guest',epoch:1});
+ assert.equal((await call(0,{action:'start',epoch:1})).count,0);
+});
+
+test('restart a paused second round preserves the previous maps and re-deals just the current 20',async t=>{
+ const {call,db,begin}=fixture(t);
+ await begin();
+ const earlier=await finishBallots(call);
+ await call(0,{action:'release',round:1});
+ const second=await call(1);
+ await call(1,{action:'vote',title:second.film.title,value:1});
+ const paused=await call(0,{action:'pause',round:2});
+ const before=readGame(db);
+ for(const scope of ['round','voting','hard'])await call(1,{...resetRequest(paused,scope),confirmation:'RESET'},400);
+ await call(0,resetRequest(earlier,'round'),400);
+ await call(0,resetRequest(paused,'unknown'),400);
+ const request=resetRequest(paused,'round');
+ const restart=await call(0,request);
+ assert.deepEqual(restart.maps,earlier.maps);
+ assert.equal(restart.paused,false);
+ assert.equal(restart.round,2);
+ assert.equal(restart.finished,0);
+ assert(restart.progress.every(x=>x.count===0));
+ const after=readGame(db);
+ assert.deepEqual(after.rounds,before.rounds);
+ for(const p of after.players){
+  assert.deepEqual(new Set(p.deck),new Set(before.rounds[1]));
+  assert.deepEqual(new Set(Object.keys(p.votes).map(Number)),new Set(before.rounds[0]));
+  assert.equal(p.undo,null);
+ }
+ await call(0,request,400);
+ await call(1,{action:'vote',title:(await call(1)).film.title,value:1},400);
+ const ready=await finishBallots(call);
+ const reopened=await call(0,resetRequest(ready,'round'));
+ assert.equal(reopened.phase,'vote');
+ assert.deepEqual(reopened.maps,earlier.maps);
+});
+
+test('restart voting clears picks and histories after reveal while keeping players and nominations',async t=>{
+ const {call,setup,db}=fixture(t);
+ await call(0,setup);
+ for(const i of [1,2])await call(i,{action:'join',name:'Guest '+i});
+ await call(1,{action:'nominate',title:'Coherence'});
+ await call(0,{action:'start'});
+ for(let round=1;round<=3;round++){
+  await finishBallots(call);
+  await call(0,{action:'release',round});
+ }
+ const watched=await call(0,{action:'watched',title:(await call(0)).film.title});
+ await call(1,{action:'nope',title:watched.film.title});
+ const reveal=await call(0);
+ const restarted=await call(0,resetRequest(reveal,'voting'));
+ assert.equal(restarted.phase,'nominate');
+ assert.equal(restarted.joined,3);
+ assert.equal(restarted.round,0);
+ assert.equal((await call(1)).pick,'Coherence');
+ const game=readGame(db);
+ assert.equal(game.watched,0);
+ assert.equal(game.queue,undefined);
+ assert.equal(game.hits,undefined);
+ assert(game.players.every(p=>p.nope&&!p.deck&&!p.undo&&!Object.keys(p.votes).length));
+ const first=await call(0,{action:'start',epoch:restarted.epoch});
+ assert.equal(first.round,1);
+ assert.deepEqual(first.maps,[]);
+ assert.equal(first.count,0);
+});
+
+test('concurrent resets of an existing v4 ballot only succeed once',async t=>{
+ const {db,begin,call}=fixture(t);
+ await begin();
+ const s=readGame(db);
+ delete s.epoch;
+ db.prepare("UPDATE movie_trips SET payload=? WHERE id='main'").run(JSON.stringify(s));
+ const request=resetRequest(await call(0),'round');
+ const outcomes=await Promise.allSettled([call(0,request),call(0,request)]);
+ assert.equal(outcomes.filter(x=>x.status==='fulfilled').length,1);
+ assert.match(outcomes.find(x=>x.status==='rejected').reason.message,/game changed|game was reset/);
+ assert.equal(readGame(db).epoch,1);
+});
+
+test('after the last pick the host can replay round three, then reset all active game data',async t=>{
+ const {db,begin,call}=fixture(t);
+ await begin();
+ for(let round=1;round<=3;round++){
+   await finishBallots(call);
+   await call(0,{action:'release',round});
+ }
+ let result=await call(0);
+ for(let i=0;i<60;i++)result=await call(0,{action:'watched',title:result.film.title});
+ assert.equal(result.phase,'done');
+ const replay=await call(0,resetRequest(result,'round'));
+ assert.equal(replay.phase,'vote');
+ assert.equal(replay.round,3);
+ assert.equal(replay.maps.length,2);
+ assert.equal(readGame(db).watched,0);
+ assert.equal(readGame(db).queue,undefined);
+ const ready=await finishBallots(call);
+ const revealed=await call(0,{action:'release',round:3,epoch:ready.epoch});
+ assert.equal(revealed.phase,'watch');
+ await call(0,{...resetRequest(revealed,'hard'),confirmation:'RESET'});
+ assert.deepEqual(readGame(db),{epoch:2});
+ assert.equal((await call(2)).phase,'waiting');
+});

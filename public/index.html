@@ -13,6 +13,7 @@
   <div id="host" hidden>
    <div class="eyebrow"><span>Host controls</span><span id="phase"></span></div>
    <h2 id="head"></h2>
+   <div id="roundControls">
    <div id="road"></div>
    <article id="ticket">
     <div class="eyebrow"><span id="caption"></span><span class="spools"></span></div>
@@ -26,6 +27,21 @@
    </div>
    <div class="actions"><button id="pause">Pause voting</button><button id="next"></button></div>
    <div id="note"></div>
+   </div>
+   <details id="resets">
+    <summary>Reset game</summary>
+    <div id="restarts">
+     <button id="restartRound" aria-describedby="roundHelp">Restart current round</button>
+     <p id="roundHelp"></p>
+     <button id="restartVoting" aria-describedby="votingHelp">Restart voting</button>
+     <p id="votingHelp">Keep everyone and their nominations. Clear all ballots, maps and results, then return to nominations.</p>
+    </div>
+    <div id="danger">
+     <h3>Danger zone</h3>
+     <p id="hardHelp">Remove everyone and erase all nominations, votes, maps and picks. You’ll return to group setup. The link and site access stay the same.</p>
+     <button id="hardReset" aria-describedby="hardHelp">Hard reset</button>
+    </div>
+   </details>
   </div>
   <div id="maps" hidden>
    <div class="tt"><h2 id="mapName">Your taste map</h2><small id="roundLabel"></small></div>
@@ -48,8 +64,11 @@
   <footer id="who"></footer>
  </section>
 </main>
-<dialog id="confirm">
+<dialog id="confirm" aria-labelledby="question" aria-describedby="detail">
  <strong id="question"></strong><p id="detail"></p>
+ <label id="typeReset" hidden>Type <b>RESET</b> to confirm
+  <input id="resetWord" autocomplete="off" spellcheck="false" autocapitalize="characters">
+ </label>
  <div id="choices"></div><button id="cancel">Cancel</button>
 </dialog>
 <script type="module" src="/app.js"></script>
