@@ -172,19 +172,41 @@ export function makeEngine(legacy,lookup,seeds,finals,read){
     }
     return final?chosen.slice(context.length):chosen;
   }
+  // Rarest first. The last four are too common to explain a match by themselves.
+  const distinctive=['western','music','war','horror','animation','history','mystery','family','fantasy','sci-fi','crime','romance','adventure'];
+  const common=['action','thriller','comedy','drama'];
+  function sameAudience(a,b){
+    let ratings=0;
+    for(let j=0;j<32;j++)ratings+=a.vec[j]*b.vec[j];
+    return ratings>=.6&&Math.min(a.ratings,b.ratings)>=500;
+  }
+  // Use the most telling link to one of the three closest films this player liked.
   function reason(s,p,i){
-    const liked=s.rounds.flat().filter(j=>p.votes[j]?.value===1);
-    const close=liked.map(j=>({j,sim:similarity(j,i)})).filter(x=>x.sim>.26).sort((a,b)=>b.sim-a.sim);
     const target=movie(i);
-    for(const {j} of close){
-      const source=movie(j);
-      const genre=source.tags.find(tag=>target.tags.includes(tag));
-      const directors=sharedDirectors(source,target);
-      if(directors.length)
-        return 'You liked '+source.info.title+'. Both films were directed by '+directors.join(' and ')+'.';
-      if(genre)return 'You liked '+source.info.title+'. Both films are tagged '+genre+'.';
+    const close=s.rounds.flat().filter(j=>p.votes[j]?.value===1)
+      .map(j=>({film:movie(j),sim:similarity(j,i)})).filter(x=>x.sim>.26)
+      .sort((a,b)=>b.sim-a.sim).slice(0,3).map(x=>x.film);
+    const shared=(film,list)=>list.filter(t=>film.tags.includes(t)&&target.tags.includes(t)).slice(0,2).join(' and ');
+    const links=[
+      film=>{
+        const names=sharedDirectors(film,target).join(' and ');
+        return names&&'Both films were directed by '+names+'.';
+      },
+      film=>{
+        const tags=shared(film,distinctive);
+        return tags&&'Both films are tagged '+tags+'.';
+      },
+      film=>sameAudience(film,target)&&'People who like one tend to like the other.',
+      film=>{
+        const tags=shared(film,common);
+        return tags&&'Both films are tagged '+tags+'.';
+      }
+    ];
+    for(const link of links)for(const film of close){
+      const text=link(film);
+      if(text)return 'You liked '+film.info.title+'. '+text;
     }
-    return close.length?'Your closest match among the films you liked is '+movie(close[0].j).info.title+'.':'';
+    return close.length?'Your closest match among the films you liked is '+close[0].info.title+'.':'';
   }
   return {movie,similarity,picks,search,idFor,select,reason};
 }

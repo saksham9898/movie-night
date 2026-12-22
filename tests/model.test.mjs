@@ -73,3 +73,15 @@ test('great films can be revealed at any level of fame, unless they were on the 
  assert(picks.some(i=>rows[i][12]!=='gem'));
  assert(picks.every(i=>!s.rounds.flat().includes(i)));
 });
+test('explanations name the most telling link and use only films the player liked',()=>{
+ const find=title=>rows.findIndex(r=>r[0]===title);
+ const why=(votes,target)=>{
+   const entries=Object.entries(votes).map(([title,value])=>[find(title),value]);
+   assert(entries.every(([i])=>i>=0)&&find(target)>=0);
+   return engine.reason({rounds:[entries.map(([i])=>i)]},
+     {votes:Object.fromEntries(entries.map(([i,value])=>[i,{value}]))},find(target));
+ };
+ assert.equal(why({Interstellar:1},'I Origins'),'You liked Interstellar. Both films are tagged sci-fi.');
+ assert.equal(why({'A Beautiful Mind':1},'The Imitation Game'),'You liked A Beautiful Mind. People who like one tend to like the other.');
+ assert.equal(why({Interstellar:-1,'A Beautiful Mind':0},'I Origins'),'');
+});
