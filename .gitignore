@@ -1,0 +1,19 @@
+# Local data and credentials
+*.sqlite*
+*.db
+*.db-*
+.env
+.env.*
+!.env.example
+.dev.vars*
+.openai/hosting.json
+.wrangler/
+
+# Generated files
+worker/index.js
+dist/
+node_modules/
+coverage/
+*.log
+site.tar.gz
+.DS_Store
