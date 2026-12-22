@@ -4,7 +4,6 @@ export function fold(s){
 }
 export function makeEngine(legacy,lookup,seeds,gems,read){
   const cache=new Map(), clamp=x=>Math.max(0,Math.min(1,x));
-  const avg=a=>a.reduce((n,x)=>n+x,0)/Math.max(1,a.length);
   function movie(i){
     if(cache.has(i))return cache.get(i);
     const [title,year,imdb,language,minutes,genres,director,cast,synopsis,q,pop,n,role,encoded,pos]=read(i);
@@ -80,32 +79,26 @@ export function makeEngine(legacy,lookup,seeds,gems,read){
       neighbors.splice(k,0,item);
       if(neighbors.length>7)neighbors.pop();
     }
-    let sum=0,low=1,familiarity=0;
-    for(const {votes,baseSeen} of ballots){
-      let like=0,weight=.18,seen=0,total=.45;
+    let sum=0,low=1;
+    for(const votes of ballots){
+      let like=0,weight=.18;
       for(const {j,weight:w} of neighbors){
         const v=votes[j];
         if(!v.fatigue){
-          like+=w*v.value*(v.seen?1:.58);
+          like+=w*v.value;
           weight+=w;
         }
-        seen+=w*(Number(v.seen)-baseSeen);
-        total+=w;
       }
       const fit=like/weight;
       sum+=fit;
       low=Math.min(low,fit);
-      familiarity+=clamp(.58*m.fame+.42*baseSeen+.42*seen/total);
     }
-    return {fit:.68*sum/ballots.length+.32*low,known:familiarity/ballots.length};
+    return .68*sum/ballots.length+.32*low;
   }
-  function select(s,final=false){
+  function select(s,final=false,{exclude=[],context=[],count=5}={}){
     const used=s.rounds.flat(),history=used.map(movie);
-    const ballots=s.players.map(p=>{
-      const votes=used.map(i=>p.votes[i]);
-      return {votes,baseSeen:avg(votes.map(v=>Number(v.seen)))};
-    });
-    const chosen=final?[]:nominated(s,used);
+    const ballots=s.players.map(p=>used.map(i=>p.votes[i]));
+    const chosen=final?context.slice():nominated(s,used);
     // Deliberately cross eras and genres before the first taste evidence.
     if(!used.length&&!final){
       const opening=['Inception','The Hangover','The Godfather','3 Idiots','Get Out','Titanic','Coco',
@@ -121,7 +114,7 @@ export function makeEngine(legacy,lookup,seeds,gems,read){
         if(chosen.length===20)return chosen;
       }
     }
-    const excluded=new Set(history.concat(chosen.map(movie)).map(m=>m.key));
+    const excluded=new Set(history.concat(chosen.map(movie),exclude.map(movie)).map(m=>m.key));
     const pool=[];
     for(const i of final?gems:seeds){
       const m=movie(i);
@@ -130,18 +123,21 @@ export function makeEngine(legacy,lookup,seeds,gems,read){
       if(final&&m.info.language==='en'&&m.ratings<200)continue;
       if(final&&m.info.language==='hi'&&m.ratings<6)continue;
       if(final&&/(\b(part|chapter|episode)\s+(\d+|[ivx]+)\b| (II|III|IV|[2-9])$|stadium tour|doctor who:|whole bloody affair|primal: tales|live at|bo burnham|mission: impossible|scooby|barbie:|concert|\b(II|III|IV):)/i.test(m.info.title))continue;
-      const {fit,known}=score(m,history,ballots);
+      const fit=score(m,history,ballots);
       const trust=Math.min(1,m.ratings/(m.info.language==='en'?1000:20));
-      const value=final ? .65*fit+.22*m.quality+.08*trust-.23*known : .30*fit+.20*m.quality+.42*m.fame;
+      const value=final ? .65*fit+.22*m.quality+.08*trust-.13*m.fame : .30*fit+.20*m.quality+.42*m.fame;
       pool.push({i,m,value,overlap:0});
     }
     let added=0;
     const decades=new Map();
-    // Five picks, a replacement for each possible veto and spare unseen choices.
-    const limit=final?10+s.players.length:20;
+    // Keep the top match unchanged. Diversify subsequent slots within a batch.
+    const primary=new Set(),covered=new Set();
+    const limit=final?context.length+count:20;
     while(chosen.length<limit){
       while(added<chosen.length){
         const recent=movie(chosen[added++]);
+        primary.add(recent.tags[0]);
+        for(const tag of recent.tags)covered.add(tag);
         const decade=Math.floor(recent.info.year/10);
         decades.set(decade,(decades.get(decade)||0)+1);
         for(const x of pool)x.overlap=Math.max(x.overlap,compare(x.m,recent));
@@ -154,13 +150,16 @@ export function makeEngine(legacy,lookup,seeds,gems,read){
         if(hi&&hindi>=(final?Math.floor(chosen.length/5)+1:4))continue;
         const bonus=hi&&hindi<Math.floor((chosen.length+1)/5)?(final ? .12 : 1):0;
         const era=decades.get(Math.floor(x.m.info.year/10))||0;
-        const rating=x.value+bonus-Math.min(4,era)*(final ? .028 : .021)-(final ? .29 : .40)*x.overlap;
+        const variety=final&&chosen.length
+          ? (primary.has(x.m.tags[0])?0:.10)+(x.m.tags.some(t=>!covered.has(t)) ? .045 : 0)
+          : 0;
+        const rating=x.value+bonus+variety-Math.min(4,era)*(final ? .028 : .021)-(final ? .29 : .40)*x.overlap;
         if(rating>high){best=x;high=rating}
       }
       if(!best)break;
       chosen.push(best.i);excluded.add(best.m.key);
     }
-    return chosen;
+    return final?chosen.slice(context.length):chosen;
   }
   function reason(s,p,i){
     const liked=s.rounds.flat().filter(j=>p.votes[j]?.value===1);

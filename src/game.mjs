@@ -45,9 +45,27 @@ function reset(s,p,b){
   }
   return fresh;
 }
+// V8 persisted one ranked queue.
+// Preserve that order and any votes, including in games already at the reveal.
+function upgradeReveal(s){
+  if(s.phase!=='watch'||s.shown)return;
+  s.shown=s.queue.slice(0,5);
+  s.reserves=s.queue.splice(5);
+  s.exhausted=!s.reserves.length;
+  s.history=[];
+  delete s.seenBy;
+}
+function extend(s,count){
+  const batch=s.reserves
+    ? s.reserves.splice(0,count)
+    : engine.select(s,true,{exclude:s.shown,context:count===1?s.queue.slice(-4):[],count});
+  s.shown.push(...batch);
+  s.queue.push(...batch);
+  if(batch.length<count||s.reserves?.length===0)s.exhausted=true;
+}
 function apply(s,p,b){
   const host=p===s.players[0];
-  const current=b.action==='undo'?p.undo:s.phase==='watch'?s.queue[0]:p.deck?.[0];
+  const current=b.action==='undo'?p.undo:p.deck?.[0];
   const film=current!=null&&filmInfo(current).title===b.title?current:-1;
   switch(b.action){
     case 'nominate':case 'remove':{
@@ -68,7 +86,10 @@ function apply(s,p,b){
     case 'release':
       check(host && s.phase==='intermission' && b.round===s.rounds.length,'Wait for all ballots and the host.');
       if(s.rounds.length<rounds)next(s,engine.select(s));
-      else {s.phase='watch';s.queue=engine.select(s,true);s.discovery=true;s.seenBy=[]}
+      else{
+        Object.assign(s,{phase:'watch',discovery:true,queue:[],shown:[],history:[]});
+        extend(s,5);
+      }
       break;
     case 'undo':
       check(s.phase==='vote'&&!s.paused&&p.deck.length&&p.undo===film,'That vote is locked.');
@@ -76,27 +97,35 @@ function apply(s,p,b){
     case 'vote':
       check(!s.paused,'Voting is paused.');
       check(s.phase==='vote'&&film===p.deck[0],'This card has already changed. Refresh your ballot.');
-      check([-1,0,1].includes(b.value)&&(!b.fatigue||(b.value===-1&&b.seen===true)),'Invalid vote.');
-      p.votes[film]={value:b.value,seen:b.seen===true,fatigue:b.fatigue===true};
+      check([-1,0,1].includes(b.value),'Invalid vote.');
+      p.votes[film]={value:b.value};
       p.deck.shift();
       p.undo=p.deck.length?film:null;
       if(s.players.every(x=>!x.deck.length)){
         s.phase='intermission';
       }
       break;
-    case 'seen': case 'nope': case 'watched':
-      check(s.phase==='watch'&&film===s.queue[0],'The group has already moved on.');
-      if(b.action==='seen'){
-        check(s.discovery&&typeof b.seen==='boolean','Invalid seen flag.');
-        const who=s.players.indexOf(p);
-        s.seenBy=s.seenBy.filter(x=>x!==who);
-        if(b.seen)s.seenBy.push(who);
-        if(s.seenBy.length*2<s.players.length)break;
-      }else if(b.action==='nope'){check(p.nope,'You already spent your Nope.');p.nope=false}
-      else{check(host,'Only the host can mark a movie watched.');s.watched++}
-      s.queue.shift();s.seenBy=[];
-      if(!s.queue.length||(s.discovery&&s.watched>=5)){s.queue=[];s.phase='done'}
+    case 'more':
+      check(s.phase==='watch'&&!s.exhausted&&b.after===s.shown.length,'The shortlist has changed. Refresh to see it.');
+      extend(s,5);
       break;
+    case 'nope': case 'watched':{
+      check(s.phase==='watch','The group has already moved on.');
+      const index=s.queue.findIndex(id=>filmInfo(id).title===b.title);
+      check(index>=0,'That film is no longer on the shortlist.');
+      const id=s.queue[index];
+      if(b.action==='nope'){
+        check(p.nope,'You already spent your Nope.');
+        p.nope=false;
+      }else{
+        check(host,'Only the host can mark a movie watched.');
+        s.watched++;s.history.push(id);
+      }
+      s.queue.splice(index,1);
+      if(b.action!=='watched'&&!s.exhausted)extend(s,1);
+      if(!s.queue.length)s.phase='done';
+      break;
+    }
     default:throw new Invalid('Unknown action.');
   }
 }
@@ -127,8 +156,7 @@ function profile(s,p,round,shared){
   const {dots,groups,names}=layout(ids);
   const result={round,dots,names,mine:ids.map(i=>p.votes[i].value)};
   if(shared){
-    // Send coarse groupings only, with no ballot counts, per-film reactions
-    // or seen flags. Skip rewatch fatigue when estimating interest.
+    // Only share broad cluster bands. Ignore legacy rewatch-only passes.
     const scores=s.players.map(person=>groups.map(group=>{
       const votes=group.map(i=>person.votes[i]).filter(v=>!v.fatigue);
       return votes.length<3?0:mean(votes.map(v=>v.value));
@@ -159,13 +187,17 @@ function view(s,p){
       out.upcoming=p.deck.slice(1,3).map(filmInfo);
       out.undo=filmInfo(p.undo)?.title;
     }
-   }else{
-    const i=s.queue[0];
-    Object.assign(out,{film:filmInfo(i),watched:s.watched,discovery:!!s.discovery});
-    if(s.discovery&&i!=null){
-      out.seenByMe=s.seenBy.includes(s.players.indexOf(p));
-      out.because=engine.reason(s,p,i);
-    }
+  }else{
+    out.watched=s.watched;
+    out.history=(s.history||[]).map(i=>filmInfo(i).title);
+    out.discovery=!!s.discovery;
+    out.shortlist=s.queue.map(i=>({
+      film:filmInfo(i),
+      because:s.discovery?engine.reason(s,p,i):''
+    }));
+    if(s.phase==='watch'&&!s.exhausted)out.moreAfter=s.shown.length;
+    // Older clients still address the first film by title.
+    Object.assign(out,out.shortlist[0]);
   }
   const shared=out.round-Number(voting);
   out.maps=[];
@@ -187,6 +219,7 @@ export async function api(req,store,hostEmail){
     for(let attempt=0;attempt<16;attempt++){
       const row=await store.get(room);
       const s=row?JSON.parse(row.payload):{};
+      upgradeReveal(s);
       const epoch=s.epoch??0;
       if(b.action)check((b.epoch??0)===epoch,'The game was reset. Refresh to continue.');
       const entry=()=>({phase:owner?'setup':'waiting',...(epoch?{epoch}:{})});

@@ -24,9 +24,14 @@ function simulate(genre){
    assert.equal(batch.length,20);
    assert.equal(batch.filter(i=>rows[i][3]==='hi').length,4);
    s.rounds.push(batch);
-   for(const i of batch)for(const p of s.players)p.votes[i]={value:engine.movie(i).tags.includes(genre)?1:-1,seen:true};
+   for(const i of batch)for(const p of s.players)p.votes[i]={value:engine.movie(i).tags.includes(genre)?1:-1};
  }
  const picks=engine.select(s,true);
+ assert.equal(picks.length,5);
+ assert(new Set(picks.map(i=>engine.movie(i).tags[0])).size>=3);
+ assert.deepEqual(picks,engine.select(s,true));
+ // Older ballots with explicit seen fields must rank the same way.
+ for(const p of s.players)for(const v of Object.values(p.votes))v.seen=v.value===1;
  assert.deepEqual(picks,engine.select(s,true));
  assert.equal(new Set([...picks,...s.rounds.flat()]).size,60+picks.length);
  assert(picks.every(i=>rows[i][12]==='gem'));

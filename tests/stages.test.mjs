@@ -62,7 +62,7 @@ test('pause, previous vote correction, personal map, and social release boundari
  assert.equal(first.progress,undefined);
  assert.equal(first.upcoming.length,2);
  assert.ok(first.film.cast&&first.film.director&&first.film.imdb);
- const vote={action:'vote',title:first.film.title,value:-1,seen:true,fatigue:true};
+ const vote={action:'vote',title:first.film.title,value:-1};
  await call(1,{action:'pause',round:1},400);
  await call(0,{action:'pause',round:1});
  await call(1,vote,400);
@@ -74,7 +74,7 @@ test('pause, previous vote correction, personal map, and social release boundari
  assert.equal(second.film.title,first.upcoming[0].title);
  await call(2,{action:'undo',title:second.undo},400);
  assert.equal((await call(1,{action:'undo',title:second.undo})).count,0);
- await call(1,{action:'vote',title:second.undo,value:1,fatigue:true},400);
+ await call(1,{action:'vote',title:second.undo,value:2},400);
  for(const i of [1,0,2]){
    let data=await call(i);
    assert.equal(data.maps.length,0);
@@ -117,19 +117,29 @@ test('all 60 ballot films are excluded, including unanimous favourites',async t=
  }
  const pick=await call(0);
  assert.equal(ballot.size,60);
- assert(!ballot.has(pick.film.title));
- const title=pick.film.title;
- const seen={action:'seen',title,seen:true};
- assert.equal((await call(1,seen)).seenByMe,true);
- assert.equal((await call(1,seen)).film.title,title);
- assert.equal((await call(0)).seenByMe,false);
- assert.equal((await call(1,{...seen,seen:false})).seenByMe,false);
- assert.equal((await call(0,seen)).film.title,title);
- const replacement=await call(2,seen);
- assert.notEqual(replacement.film.title,title);
- assert.equal(replacement.nope,true);
- assert(!replacement.seenByMe&&!ballot.has(replacement.film.title));
- await call(1,seen,400);
+ const titles=s=>s.shortlist.map(x=>x.film.title);
+ const initial=titles(pick);
+ assert.equal(new Set(initial).size,5);
+ assert(initial.every(t=>!ballot.has(t)));
+ assert.deepEqual(titles(await call(1)),initial);
+ assert(!JSON.stringify(pick).includes('seenBy'));
+ await call(1,{action:'seen',title:initial[2],seen:true},400);
+ await call(1,{action:'watched',title:initial[2]},400);
+ const replaced=await call(1,{action:'nope',title:initial[2]});
+ assert(!replaced.nope);
+ assert.deepEqual(titles(replaced).slice(0,4),initial.filter((_,i)=>i!==2));
+ assert(!initial.includes(titles(replaced)[4]));
+ await call(0,{action:'nope',title:initial[2]},400);
+ const expanded=await call(2,{action:'more',after:replaced.moreAfter});
+ assert.equal(expanded.shortlist.length,10);
+ assert.deepEqual(titles(expanded).slice(0,5),titles(replaced));
+ assert.equal(new Set([...ballot,...titles(expanded),initial[2]]).size,71);
+ await call(2,{action:'more',after:replaced.moreAfter},400);
+ const watched=await call(0,{action:'watched',title:initial[3]});
+ assert.equal(watched.shortlist.length,9);
+ assert.deepEqual(watched.history,[initial[3]]);
+ assert.deepEqual(titles(watched),titles(await call(1)));
+ await call(0,{action:'watched',title:initial[3]},400);
 });
 
 test('map geometry is finite, reproducible and independent of votes',()=>{
@@ -163,7 +173,7 @@ async function finishBallots(call){
  for(let i=0;i<3;i++){
   let s=await call(i);
   while(s.film&&s.phase==='vote'){
-   s=await call(i,{action:'vote',title:s.film.title,value:i-1,epoch:s.epoch,seen:i===1});
+   s=await call(i,{action:'vote',title:s.film.title,value:i-1,epoch:s.epoch});
   }
  }
  const completed=await call(0);
@@ -320,4 +330,36 @@ test('optional nominations are searchable, private, removable and shared fairly'
  assert.equal(game.rounds[0].length,20);
  assert.equal(game.rounds[0].filter(i=>game.players[1].picks.includes(i)).length,3);
  assert(game.rounds[0].includes(game.players[2].picks[0]));
+});
+
+test('existing reveal keeps the remaining order and only unmasks five at once',async t=>{
+ const {db,call,begin}=fixture(t);
+ await begin();
+ for(let round=1;round<=3;round++){
+   await finishBallots(call);
+   await call(0,{action:'release',round});
+ }
+ const first=await call(0);
+ const all=await call(0,{action:'more',after:first.moreAfter});
+ const game=readGame(db);
+ delete game.shown;
+ delete game.history;
+ game.seenBy=[0];
+ game.watched=1;
+ db.prepare("UPDATE movie_trips SET payload=? WHERE id='main'").run(JSON.stringify(game));
+ const migrated=await call(1);
+ assert.equal(migrated.watched,1);
+ assert.equal(migrated.shortlist.length,5);
+ assert.deepEqual(migrated.shortlist.map(x=>x.film.title),first.shortlist.map(x=>x.film.title));
+ const next=await call(1,{action:'nope',title:first.shortlist[1].film.title});
+ assert.equal(next.shortlist[4].film.title,all.shortlist[5].film.title);
+ assert.equal(next.nope,false);
+});
+
+test('ballot stores only preference, even if an older tab submits additional flags',async t=>{
+ const {db,call,begin}=fixture(t);
+ await begin();
+ const first=await call(1);
+ await call(1,{action:'vote',title:first.film.title,value:1,seen:true});
+ assert.deepEqual(Object.values(readGame(db).players[1].votes),[{value:1}]);
 });

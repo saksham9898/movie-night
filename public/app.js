@@ -1,4 +1,4 @@
-import {ticket,deck,loadPosters} from './deck.js';
+import {deck,loadPosters} from './deck.js';
 import {tasteMap} from './map.js';
 
 const el=id=>document.getElementById(id),screen=el('screen'),dialog=el('confirm');
@@ -54,7 +54,7 @@ async function send(body={},delay=0){
   let [data]=await Promise.all([request(body),new Promise(resolve=>setTimeout(resolve,delay))]);
   if(seq!==revision)return false;
   put('error','');
-  // Drop all old UI, seen flags, gestures and map snapshots after any reset.
+  // Drop all old UI, gestures and map snapshots after any reset.
   if(epoch!==undefined&&epoch!==(data.epoch??0)){
     location.reload();
     return true;
@@ -189,7 +189,7 @@ function host(s){
    return;
  }
  const ready=s.phase==='intermission',final=s.round===3;
- const release=final?'Reveal tonight’s pick':'Release round '+(s.round+1);
+ const release=final?'Reveal the shortlist':'Release round '+(s.round+1);
  put('phase',ready?'Intermission':s.paused?'Paused':'Voting open');
  put('head','Round '+s.round+' of 3');
  el('road').innerHTML=['Round 1','Round 2','Round 3','Reveal'].map((t,i)=>
@@ -197,7 +197,7 @@ function host(s){
  put('caption',ready?'Round complete':'Voting progress');
  put('status',ready?'Everyone’s in.':s.finished+' of '+s.people+' finished');
  el('meter').innerHTML=s.progress.map(p=>`<span><i style="width:${p.count*5}%;background:${p.count===20?'#347456':'#d5794b'}"></i></span>`).join('');
- put('notice',ready?'Everyone can explore the group’s taste maps. '+(final?'The pick stays hidden until you reveal it.':'The next round stays closed until you release it.'):
+ put('notice',ready?'Everyone can explore the group’s taste maps. '+(final?'The five recommendations stay hidden until you reveal them.':'The next round stays closed until you release it.'):
    s.paused?'Voting is paused. All submitted votes are saved.':'Personal maps appear after 20 votes. Group profiles unlock when everyone finishes.');
  el('players').innerHTML=s.progress.map(({name,count})=>`<div class="voter"><span class="initial">${esc(Array.from(name)[0])}</span><b>${esc(name)}</b>
   ${count===20?'<small>Finished</small>':`<span class="mini"><i style="width:${count*5}%"></i></span><small class="pending">${count} / 20</small>`}</div>`).join('');
@@ -205,28 +205,64 @@ function host(s){
  put('pause',s.paused?'Resume voting':'Pause voting');
  el('pause').onclick=()=>send({action:s.paused?'resume':'pause',round:s.round});
  el('next').disabled=!ready;put('next',release);
- el('next').onclick=()=>confirm(release+'?',final?'Show the group’s top pick to everyone now?':'Open the next 20 films for everyone? Completed maps stay available.',{action:'release',round:s.round});
+ el('next').onclick=()=>confirm(release+'?',final?'Show all five films to everyone now? Choose what to watch together.':'Open the next 20 films for everyone? Completed maps stay available.',{action:'release',round:s.round});
  put('note',ready?'Only you can release this stage.':'All ballots are required before release.');
 }
 function watch(s){
- if(!s.film){
-   screen.innerHTML=`<h1>That’s a wrap.</h1><p>${s.watched} watched · All picks finished.</p>`;
+ const open=new Set([...screen.querySelectorAll('.recommendation[open]')].map(x=>x.dataset.imdb));
+ const history=s.watched?`<div class="watched-list"><div class="eyebrow">Watched together · ${s.watched}</div>
+   ${s.history.map(esc).join(' · ')}</div>`:'';
+ if(!s.shortlist.length){
+   screen.innerHTML=`<h1>That’s a wrap.</h1>${history}`;
    return;
  }
- const title=s.film.title;
- const explanation=s.because?esc(s.because):'Selected for your group’s mix of tastes, with a preference for less familiar films.';
- screen.innerHTML=`<div class="eyebrow">Tonight’s pick ${s.discovery?`· ${s.watched+1} of 5 · ${s.film.language==='hi'?'Hindi':'English'}`:''}</div>
-   ${s.discovery?`<p class="why">${explanation}</p>`:'<br>'}
-   ${ticket(s.film)}
-   ${s.discovery?`<button class="wide" id="familiar" aria-pressed="${s.seenByMe}">${s.seenByMe?'Seen ✓ · Undo':'I’ve seen this'}</button>
-   <small class="rule">If at least half have seen it, we’ll swap it for another pick. You keep your Nope.</small>`:''}
-   <div class="mn-actions"><button class="pass" id="skip" ${s.nope?'':'disabled'}>${s.nope?'Use my Nope':'Nope used'}</button>
-   ${s.host?'<button id="watched">Watched</button>':''}</div>
-   <p>${s.watched} watched</p>`;
- if(s.discovery)el('familiar').onclick=()=>send({action:'seen',title,seen:!s.seenByMe});
+ screen.innerHTML=`<div class="eyebrow"><span>Group picks</span><span>${s.watched} watched</span></div>
+   <h1>Your shortlist</h1>
+   <p class="intro">Choose together. Tap a film for details and why it made the list.</p>
+   <div class="shortlist">${s.shortlist.map(({film:m,because},i)=>{
+     const minutes=Number(m.minutes);
+     const lang=m.language==='hi'?'Hindi':m.language==='en'?'English':'';
+     const genres=m.genres.split(' ').map(genre=>genre==='sci-fi'?'Sci-fi':genre[0].toUpperCase()+genre.slice(1));
+     return `<details class="recommendation ${i===0?'featured':''}" data-imdb="${esc(m.imdb)}" ${open.has(m.imdb)?'open':''}>
+      <summary>
+       <span class="poster"><span>${esc(m.year)}</span><img alt="" referrerpolicy="no-referrer" src="https://images.metahub.space/poster/medium/${esc(m.imdb)}/img"></span>
+       <span class="film-label">
+        ${i===0?'<span class="best">Best group match</span>':''}
+        <strong>${esc(m.title)}</strong>
+        <span class="genres">${genres.slice(0,3).map(esc).join(' · ')}</span>
+        <span class="facts">${esc(m.year)} · ${Math.floor(minutes/60)}h ${minutes%60}m ${lang?'· '+lang:''}</span>
+       </span>
+       <span class="disclose" aria-hidden="true"></span>
+      </summary>
+      <div class="film-notes">
+       <p>${esc(m.synopsis)}</p>
+       <div class="mn-credits"><span>Director</span><span>${esc(m.director||'Unavailable')}</span><span>Cast</span><span>${esc(m.cast||'Unavailable')}</span></div>
+       <div class="why"><b>Why this film?</b> ${esc(because||'It fits the group’s tastes and adds variety to the shortlist.')}</div>
+       <div class="film-actions">
+        <button class="pass" data-action="nope" ${s.nope?'':'disabled'}>${s.nope?'Use my Nope':'Nope used'}</button>
+        ${s.host?'<button data-action="watched">Mark watched</button>':''}
+       </div>
+      </div>
+     </details>`;
+   }).join('')}</div>
+   ${s.moreAfter!=null?'<button class="wide" id="moreFilms">Show 5 more</button>':''}
+   ${history}`;
  loadPosters(screen);
- el('skip').onclick=()=>confirm('Spend your only Nope?','Everyone skips this film for the rest of the trip.',{action:'nope',title:s.film.title});
- if(s.host)el('watched').onclick=()=>confirm('Mark as watched?',s.discovery&&s.watched===4?'Finish movie night for everyone.':'Reveal the next pick for everyone.',{action:'watched',title:s.film.title});
+ screen.querySelectorAll('.recommendation').forEach((row,i)=>{
+   const title=s.shortlist[i].film.title;
+   row.querySelector('[data-action=nope]').onclick=()=>confirm('Spend your only Nope?',
+     'Remove “'+title+'” for everyone.'+(s.moreAfter!=null?' A new pick will take its place.':''),{action:'nope',title});
+   if(s.host)row.querySelector('[data-action=watched]').onclick=()=>confirm('Mark “'+title+'” watched?',
+     'Move this film to Watched together for everyone.',{action:'watched',title});
+ });
+ if(el('moreFilms'))el('moreFilms').onclick=async()=>{
+   const start=s.shortlist.length;
+   if(await send({action:'more',after:s.moreAfter})){
+     const first=screen.querySelectorAll('.recommendation')[start];
+     first?.querySelector('summary').focus({preventScroll:true});
+     first?.scrollIntoView({block:'nearest'});
+   }
+ };
 }
 function show(to){
  if(writing)return;
@@ -252,13 +288,13 @@ function render(enter){
   el('backHost').hidden=!canHost&&complete;
   put('backHost',canHost?'Host controls':s.phase==='vote'?'Back to ballot':'Back to results');
   el('backHost').onclick=()=>show(canHost?'host':'home');
-  if(complete)put('who',s.name+' · '+(s.phase==='intermission'?(s.round===3?'Waiting for the host to reveal the pick.':'Waiting for the host to release round '+(s.round+1)+'.'):'Group profiles unlock when everyone finishes.'));
+  if(complete)put('who',s.name+' · '+(s.phase==='intermission'?(s.round===3?'Waiting for the host to reveal the shortlist.':'Waiting for the host to release round '+(s.round+1)+'.'):'Group profiles unlock when everyone finishes.'));
   return;
  }
  if(s.phase==='nominate')nominations(s);
  else if(s.phase==='vote'){
    if(s.paused)screen.innerHTML='<h1>Voting paused</h1><p>Your votes are saved. Voting resumes when the host reopens this round.</p>';
-   else deck(screen,s,{send,ask});
+   else deck(screen,s,{send});
  }else watch(s);
 }
 send();

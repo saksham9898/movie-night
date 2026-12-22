@@ -1,8 +1,10 @@
 # Movie Night
 
-One trip, 2–12 signed-in players, three rounds of 20 films. The site owner opens nominations and controls round starts, pauses and the reveal. Players can suggest any number of titles or skip nominations. Up to four slots per round rotate through suggestions. The rest use familiar films. Swipe up for unseen or down for seen, then aim left to pass, straight for neutral or right for yes. Tap voting is available too.
+One trip, 2–12 signed-in players, three rounds of 20 films. The site owner opens nominations and controls round starts, pauses and the reveal. Players can suggest any number of titles or skip nominations. Up to four slots per round rotate through suggestions. The rest use familiar films. Swipe left for Pass, right for Yes, or tap Fine by me. All three choices also work by tap. Vertical scrolling never submits a vote.
 
-After 60 votes per person the host reveals up to five discoveries, one at a time. The automatic ranking excludes every ballot film. Each player gets one veto. If at least half have already seen a pick, the app uses a reserve without spending a veto. The host marks picks watched. Existing reveals finish under their original queue until voting restarts.
+After 60 votes per person the host reveals five discoveries together. The first card highlights the top match. The others favor genre variety. Tap any card for cast, director, synopsis and a private explanation. Everyone can append five more films to the shared list. A player can veto one title per trip and the host can move any film to Watched together. The group chooses in person.
+
+The ranking excludes all ballot films and every recommendation previously shown during the current reveal. Games already in the reveal stage keep their remaining picks in order and draw extras only from their existing reserve.
 
 See [the model guide](model/DATA.md) for the offline fit, model limitations, catalog sources, licensing and rebuild instructions.
 

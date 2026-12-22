@@ -198,15 +198,6 @@ dialog[open]{box-sizing:border-box;max-height:90dvh}
 #resetWord{box-sizing:border-box;width:100%;margin:8px 0 4px;padding:12px;color:var(--paper);background:#081915;border:1px solid #9eb6aa;border-radius:10px;font:1rem system-ui}
 #resetWord:focus{outline:2px solid var(--mint)}
 
-/* Keep the hints outside the moving ticket and reserve their space. */
-#screening-room .mn-guide{pointer-events:none;visibility:hidden;display:grid;gap:2px;font-size:13px;color:#a2bdb2;text-align:center;line-height:1.35}
-#screening-room .guiding .mn-guide{visibility:visible}
-#screening-room .mn-guide div{display:grid;grid-template-columns:repeat(3,1fr)}
-#screening-room .mn-guide small{font:500 10px/1.4 ui-monospace,monospace;text-transform:uppercase;letter-spacing:1.2px}
-#screening-room .mn-guide span{justify-self:center;padding:0 2px;border-bottom:2px solid transparent}
-#screening-room .mn-guide .active{color:var(--mint);text-shadow:0 0 17px #a8ffd398}
-#screening-room .mn-guide span:first-child.active{color:#ffae91}
-#screening-room .mn-guide .ready{border-color:currentColor}
 #screening-room .mn-stack{margin:10px 0 23px}
 #screening-room .mn-track{margin-bottom:5px}
 #screening-room .mn-hint{margin:0}
@@ -218,12 +209,55 @@ dialog[open]{box-sizing:border-box;max-height:90dvh}
 #screening-room #hits strong{font-size:15px;color:var(--mint)}
 #screening-room #saved{max-height:26svh;overflow:auto;display:flex;gap:6px;flex-wrap:wrap}
 #screening-room #saved button{border-radius:20px;padding:7px 12px;color:var(--mint);overflow-wrap:anywhere}
-#screening-room #familiar{margin:14px 0 6px}
-#screening-room #familiar[aria-pressed=true]{background:var(--paper);color:var(--bg)}
-#screening-room .rule{display:block;text-align:center}
 #screening-room details.credits{font-size:12px;color:var(--faint);text-align:center;margin:10px auto;max-width:38em}
 .credits a{color:inherit}.credits summary{cursor:pointer}.credits img{width:54px;margin:8px auto;display:block}
 @media(max-height:780px){#screening-room .mn-stack .poster{height:27svh}}
 #screening-room .mn-back>.mn-ticket{visibility:hidden}
-#screening-room .mn-guide{transition:opacity .15s;opacity:0}
-#screening-room .guiding .mn-guide{opacity:1}
+
+/* A horizontal drag chooses a side. All three reactions are also tappable. */
+#screening-room .mn-active{touch-action:pan-y}
+#screening-room .ballot-choices button{font-size:1rem;min-height:48px;border-radius:14px}
+#screening-room .ballot-choices button.target{outline:2px solid currentColor;outline-offset:-5px}
+#screening-room .mn-hint{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px}
+#screening-room .mn-aim{color:#c2d7cc;font-size:14px}
+#screening-room #screen #undo{min-height:44px;font-size:14px;color:var(--mint)}
+#screening-room .mn-stamp{pointer-events:none;top:21%}
+#screening-room #screen p.intro{line-height:1.45;font-size:16px;margin:6px 0 18px}
+.shortlist{display:grid;gap:10px}
+.recommendation{border-radius:16px;overflow:hidden;background:#1c352e;color:var(--paper);border:1px solid #345148}
+.recommendation summary{display:flex;align-items:center;gap:14px;list-style:none;padding:10px 14px 10px 10px;cursor:pointer}
+.recommendation summary::-webkit-details-marker{display:none}
+.recommendation summary:focus-visible{outline:3px solid #ff9976;outline-offset:-3px;border-radius:16px}
+#screening-room .recommendation .poster{flex:0 0 66px;height:99px;border-radius:9px;--accent:#4a806b}
+#screening-room .recommendation .poster img{object-fit:cover}
+#screening-room .recommendation .poster span{font-size:18px}
+.film-label{display:grid;flex:1;min-width:0;gap:4px;font-size:14px}
+.film-label strong{font:normal 1.45rem/1.08 Georgia,serif;overflow-wrap:anywhere;letter-spacing:-.5px}
+.genres{color:#b8e4cd}.facts{color:#c2d1c7;font-size:13px}
+.disclose{font-size:22px;font-weight:300}
+.disclose:before{content:'+'}
+.recommendation[open] .disclose:before{content:'−'}
+.recommendation.featured{color:#132d24;background:var(--paper);border-color:var(--paper);margin-bottom:4px}
+#screening-room .featured .poster{flex-basis:94px;height:141px}
+.featured .genres,.featured .facts{color:#38564c}
+.featured strong{font-size:1.8rem}
+.best{color:#965033;text-transform:uppercase;letter-spacing:1px;font:600 12px ui-monospace,monospace;margin-bottom:4px}
+.film-notes{padding:0 16px 16px;border-top:1px dashed #77928688}
+#screening-room #screen .film-notes p{font-size:1rem;line-height:1.48;color:inherit}
+#screening-room .film-notes .mn-credits span:nth-child(odd){color:inherit;opacity:.8}
+.why{padding:12px;border-radius:12px;line-height:1.5;background:#11261f;color:#cfebdc;font-size:14px}
+.why b{display:block;color:var(--mint)}
+.featured .why{background:#dcebdd;color:#254738}.featured .why b{color:#193b2f}
+.film-actions{display:flex;gap:8px;margin-top:14px}
+#screening-room .film-actions button{flex:1;min-height:44px;font-size:14px;font-weight:600}
+#screening-room .film-actions button[data-action=watched]{color:var(--bg);background:var(--mint)}
+#screening-room .featured button[data-action=watched]{background:#235b45;color:white}
+#screening-room #moreFilms{margin-top:16px;color:var(--mint);background:#244339}
+.watched-list{margin-top:22px;color:#c5ddd1;font-size:16px}
+.watched-list .eyebrow{margin-bottom:8px}
+@media(max-width:380px){
+ .recommendation summary{gap:9px;padding-right:10px}
+ #screening-room .featured .poster{flex-basis:76px;height:114px}
+ .featured strong{font-size:1.5rem}
+ #screening-room .ballot-choices button{font-size:14px}
+}

@@ -38,7 +38,7 @@ for(const n of [2,3,10,11,12])test(n+' people cast '+60*n+' votes in three round
         assert.equal(card.round,round);assert.equal(card.count,j);
         const title=card.film.title;
         batch.push(title);
-        const vote={action:'vote',title,value:(i+j)%3-1,seen:j===0};
+        const vote={action:'vote',title,value:(i+j)%3-1};
         card=await call(i,vote);
         if(j===0)await call(i,vote,400);
       }
