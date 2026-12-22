@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import worker from '../worker/index.js';
-for(const n of [3,10,11,12])test(n+' people cast '+60*n+' votes in three rounds',async()=>{
+for(const n of [2,3,10,11,12])test(n+' people cast '+60*n+' votes in three rounds',async()=>{
   const db=new DatabaseSync(':memory:');
   db.exec(readFileSync('drizzle/0000_trips.sql','utf8'));
   const DB={prepare:q=>({bind:(...args)=>({
@@ -20,6 +20,7 @@ for(const n of [3,10,11,12])test(n+' people cast '+60*n+' votes in three rounds'
     for(const k of ['votes','players','tokens','queue','deck'])assert(!(k in data));
     return data;
   }
+  if(n===2)for(const people of [1,13])await call(0,{action:"create",name:"Host",people},400);
   room=(await call(0,{action:'create',people:n,name:'Host'})).room;
   assert.equal((await call(1)).phase,'join');
   const all=Array.from({length:n},(_,i)=>i);
@@ -49,12 +50,12 @@ for(const n of [3,10,11,12])test(n+' people cast '+60*n+' votes in three rounds'
   }
   let result=await call(0);assert.equal(result.phase,'watch');
   const title=result.film.title;
-  const race=await Promise.all([1,2].map(i=>call(i,{action:'nope',title},null)));
+  const race=await Promise.all([0,1].map(i=>call(i,{action:'nope',title},null)));
   assert.equal(race.filter(x=>x.detail).length,1);
-  const used=race.findIndex(x=>!x.detail)+1;
+  const used=race.findIndex(x=>!x.detail);
   result=await call(used);assert.equal(result.nope,false);assert.notEqual(result.film.title,title);
   await call(used,{action:'nope',title:result.film.title},400);
-  await call(used,{action:'watched',title:result.film.title},400);
+  await call(1,{action:'watched',title:result.film.title},400);
   assert.equal((await call(0,{action:'watched',title:result.film.title})).watched,1);
   db.close();
 });

@@ -85,7 +85,7 @@ function lobby(join=false){
   <p>${join?'Use this same browser to come back to your ballot.':'Invite your friends, nominate films and swipe in private. Start voting while others join.'}</p></div>
   <form class="panel" id="create"><label for="name">Your name</label>
   <input id="name" maxlength="26" required autocomplete="given-name" placeholder="First name or nickname">
-  ${join?'':'<label for="capacity">Group size, including you</label><select id="capacity">'+Array.from({length:10},(_,i)=>'<option value="'+(i+3)+'">'+(i+3)+' people</option>').join('')+'</select>'}
+  ${join?'':'<label for="capacity">Group size, including you</label><select id="capacity">'+Array.from({length:11},(_,i)=>'<option value="'+(i+2)+'">'+(i+2)+' people</option>').join('')+'</select>'}
   <button class="primary">${join?'Join trip':'Create trip'}</button></form>
   ${!join&&last?'<button id="resume">Return to my last trip</button>':''}`;
   if(el('resume'))el('resume').onclick=()=>location.assign('?trip='+encodeURIComponent(last));

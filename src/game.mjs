@@ -193,7 +193,7 @@ export async function api(req,store){
     const token=req.headers.get('X-Player')||'';
     check(/^[a-f0-9-]{36}$/.test(token),'Please reopen the trip in your original browser.');
     if(b.action==='create'){
-      check(Number.isInteger(b.people)&&b.people>=3&&b.people<=12,'Choose 3–12 players.');
+      check(Number.isInteger(b.people)&&b.people>=2&&b.people<=12,'Choose 2–12 players.');
       const id=uuid(),p=player(b.name,token);
       const s={players:[p],capacity:b.people,phase:'nominate',rounds:[],watched:0,extra:[],discoveries:[]};
       await store.insert(id,JSON.stringify(s));
